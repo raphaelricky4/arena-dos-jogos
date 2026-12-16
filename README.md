@@ -20,7 +20,8 @@ quem abre o link cai direto na partida.
   expirada mostra mensagem clara.
 - **Validação no servidor:** todos os movimentos são conferidos no backend
   (jogada ilegal e jogar fora da vez são recusados). A mão de dominó do
-  adversário e a cartela de bingo dele não são enviadas ao seu aparelho.
+  adversário (revelada só no fim da rodada, para conferir os pontos) e a
+  cartela de bingo dele não são enviadas ao seu aparelho durante o jogo.
 - **Sincronização:** o site consulta o servidor a cada ~1,2 segundo (polling).
   É simples e funciona bem para jogos de turno; não é tempo real instantâneo
   como WebSocket.
@@ -50,8 +51,15 @@ quem abre o link cai direto na partida.
 
 - **Damas:** captura obrigatória e em cadeia, dama voadora, pedra captura
   também para trás. Sem a "lei da maioria" (regra simplificada).
-- **Dominó:** mão de 7 pedras, compra do monte, passa quando não tem pedra;
-  mesa trancada vence quem tem menos pontos na mão.
+- **Dominó clássico:** mesa verde de feltro com pedras brancas grandes de
+  pontinhos, cadeia em cobra que dobra nas pontas (carroças em pé
+  atravessadas), suas pedras grandes embaixo e as do adversário viradas
+  (só a quantidade) no topo, placar da sessão no canto e monte ao lado.
+  Toque numa pedra jogável (as que não encaixam ficam esmaecidas na sua
+  vez) e depois no **＋** da ponta onde ela entra. Mão de 7 pedras, compra
+  do monte quando nada encaixa, passa a vez quando o monte acaba; vence
+  quem bater primeiro ou, na mesa trancada, quem tem menos pontos na mão.
+  No fim da rodada as pedras que sobraram são reveladas com a contagem.
 - **Xadrez:** regras completas (roque, en passant, promoção, xeque-mate,
   afogamento).
 - **Ludo:** 2 jogadores, sair da base com 6, captura, casas seguras (★),
