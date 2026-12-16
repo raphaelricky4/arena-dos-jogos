@@ -1,4 +1,5 @@
-// Teste de ponta a ponta: sobe o servidor, cria 2 jogadores, joga os 6 jogos
+// Teste de ponta a ponta: sobe o servidor, cria jogadores, joga os jogos clássicos
+// e a Fase 1 CARTAS + SINUCA
 // online alternando turnos pelo link/código e confere pontos e ranking.
 // Uso: npm test
 'use strict';
@@ -792,6 +793,198 @@ async function main() {
     check('bingo rápido: todos caem na mesma sala aberta (3/10)',
       qr1.data.code === qr2.data.code && qr2.data.code === qr3.data.code
       && qr3.data.status === 'waiting' && qr3.data.playerCount === 3);
+
+    // ===== Fase 1 CARTAS + SINUCA =====
+    const phase1AppJs = await (await fetch(`${BASE}/app.js`)).text();
+    check('categorias: CARTAS e SINUCA com catálogo completo e Em breve',
+      ['CARTAS', 'SINUCA', 'Truco Mineiro', 'Poker Omaha', 'Buraco STBL', 'FreeCell',
+       'Sinuca Brasileira', 'Snooker', 'Mata-mata', 'Em breve'].every((t) => phase1AppJs.includes(t)));
+
+    // Motores determinísticos (regras)
+    {
+      const T = engine.cardsPoolTest;
+      check('truco motor: manilha de paus é a carta mais forte',
+        T.trucoStrength({ r: '4', s: '♣' }, '4') > T.trucoStrength({ r: '4', s: '♥' }, '4')
+        && T.trucoStrength({ r: '4', s: '♦' }, '4') > T.trucoStrength({ r: '3', s: '♣' }, '4'));
+      const ts = engine.createGame('truco', 4);
+      ts.hands = [[{ r: '3', s: '♣' }, { r: '2', s: '♣' }, { r: 'A', s: '♣' }],
+        [{ r: '4', s: '♦' }, { r: '5', s: '♦' }, { r: '6', s: '♦' }],
+        [{ r: 'K', s: '♣' }, { r: 'J', s: '♣' }, { r: 'Q', s: '♣' }],
+        [{ r: '4', s: '♠' }, { r: '5', s: '♠' }, { r: '6', s: '♠' }]];
+      ts.vira = { r: '7', s: '♥' }; ts.manilha = 'Q'; ts.turn = 0; ts.leader = 0;
+      let err = engine.applyMove('truco', ts, 0, { action: 'raise' });
+      check('truco motor: pedir truco abre resposta da outra dupla', !err && ts.pendingRaise?.proposed === 3 && ts.turn === 1);
+      err = engine.applyMove('truco', ts, 1, { action: 'reraise' });
+      check('truco motor: pedir seis por cima do truco', !err && ts.stake === 3 && ts.pendingRaise?.proposed === 6);
+      err = engine.applyMove('truco', ts, 2, { action: 'fold' });
+      check('truco motor: correr entrega os 3 pontos à dupla que pediu',
+        !err && ts.phase === 'handEnd' && ts.score[1] === 3, `placar ${ts.score}`);
+
+      const bj = engine.createGame('blackjack', 1);
+      bj.phase = 'play'; bj.bet = 50; bj.balance = 450;
+      bj.playerCards = [{ r: 'K', s: '♠' }, { r: 'Q', s: '♥' }];
+      bj.dealerCards = [{ r: '10', s: '♦' }, { r: '7', s: '♣' }];
+      bj.deck = [{ r: '4', s: '♠' }];
+      engine.applyMove('blackjack', bj, 0, { action: 'stand' });
+      check('blackjack motor: banca para no 17 e 20 vence',
+        bj.finished && bj.winner === 0 && bj.dealerCards.length === 2 && bj.balance === 550);
+      const bj2 = engine.createGame('blackjack', 1);
+      bj2.phase = 'play'; bj2.bet = 100; bj2.balance = 400;
+      bj2.playerCards = [{ r: 'A', s: '♠' }, { r: 'K', s: '♥' }];
+      bj2.dealerCards = [{ r: '10', s: '♦' }, { r: '7', s: '♣' }];
+      bj2.deck = [];
+      engine.applyMove('blackjack', bj2, 0, { action: 'stand' });
+      check('blackjack motor: natural paga 3:2 nas fichas', bj2.result === 'blackjack' && bj2.balance === 650);
+
+      const beatHand = [
+        { r: '3', s: '♠' }, { r: '3', s: '♥' }, { r: '3', s: '♦' },
+        { r: '5', s: '♣' }, { r: '6', s: '♣' }, { r: '7', s: '♣' },
+        { r: 'Q', s: '♥' }, { r: 'K', s: '♥' }, { r: 'A', s: '♥' }];
+      check('pife motor: 3 jogos (trinca + sequências) pode bater', T.pifeCanBeat(beatHand));
+      const pf = engine.createGame('pife', 2);
+      pf.hands[0] = [...beatHand, { r: '9', s: '♠' }];
+      pf.phase = 'discard'; pf.turn = 0;
+      err = engine.applyMove('pife', pf, 0, { action: 'discard', index: 0, declare: true });
+      check('pife motor: batida inválida é recusada', !!err && !pf.finished, err);
+      err = engine.applyMove('pife', pf, 0, { action: 'discard', index: 9, declare: true });
+      check('pife motor: batida válida fecha a partida', !err && pf.finished && pf.winner === 0);
+
+      const kl = engine.createGame('klondike', 1);
+      kl.tableau = [[{ r: 'K', s: '♠', up: true }], [{ r: 'Q', s: '♥', up: true }], [], [], [], [], []];
+      kl.waste = [{ r: 'A', s: '♦', up: true }];
+      err = engine.applyMove('klondike', kl, 0, { action: 'move', from: { type: 'tableau', index: 1, cardIndex: 0 }, to: { type: 'tableau', index: 0 } });
+      check('klondike motor: Q vermelha sobre K preto é válido', !err && kl.tableau[0].length === 2);
+      err = engine.applyMove('klondike', kl, 0, { action: 'move', from: { type: 'waste' }, to: { type: 'tableau', index: 2 } });
+      check('klondike motor: Ás em coluna vazia é recusado (só Rei)', !!err);
+      err = engine.applyMove('klondike', kl, 0, { action: 'move', from: { type: 'waste' }, to: { type: 'foundation', index: 0 } });
+      check('klondike motor: Ás sobe para a fundação', !err && kl.foundations[0].length === 1);
+      err = engine.applyMove('klondike', kl, 0, { action: 'undo' });
+      check('klondike motor: desfazer volta a jogada', !err && kl.foundations[0].length === 0 && kl.waste.length === 1);
+
+      const sim = T.poolSimulate([
+        { n: 0, x: 488, y: 261, pocketed: false },
+        { n: 1, x: 850, y: 430, pocketed: false },
+      ], Math.atan2(70, 150), 0.85);
+      check('sinuca motor: física colide e encaçapa a bola 1',
+        sim.firstHit === 1 && sim.pocketed.includes(1), `encaçapadas ${sim.pocketed}`);
+      const foulGame = engine.createGame('sinuca8', 2);
+      foulGame.balls = foulGame.balls.map((b) => b.n === 0
+        ? { ...b, x: 120, y: 120 } : { ...b, x: 800, y: 400, pocketed: b.n !== 1 });
+      foulGame.breakShot = false;
+      err = engine.applyMove('sinuca8', foulGame, 0, { action: 'shoot', angle: Math.atan2(-120, -120), power: 0.55 });
+      check('sinuca motor: branca encaçapada é falta e dá bola na mão',
+        !err && foulGame.turn === 1 && foulGame.phase === 'place' && foulGame.fouls[0] === 1);
+    }
+
+    // Truco online 4 jogadores em dupla, com pedido de truco
+    {
+      const players = [];
+      for (const name of ['TrucoAna', 'TrucoBia', 'TrucoCaio', 'TrucoDuda'])
+        players.push((await call('POST', '/api/players', null, { name })).data);
+      const created = await call('POST', '/api/rooms', players[0].token, { game: 'truco', league: 'Bronze', mode: 'online' });
+      const code = created.data.code;
+      for (let i = 1; i < 4; i++) await call('POST', `/api/rooms/${code}/join`, players[i].token, {});
+      let view = (await call('POST', `/api/rooms/${code}/start`, players[0].token, {})).data;
+      check('truco online: mesa 2x2 começou com 3 cartas e mão escondida',
+        view.status === 'playing' && view.state.myHand.length === 3 && !view.state.hands
+        && view.players.length === 4);
+      let raised = false, accepted = false, steps = 0;
+      while (!view.state.finished && view.state.phase !== 'handEnd' && steps++ < 60) {
+        const seat = view.state.turn;
+        const mine = (await call('GET', `/api/rooms/${code}`, players[seat].token)).data;
+        let mv;
+        if (!raised && mine.state.legalMoves.some((m) => m.action === 'raise')) { mv = { action: 'raise' }; raised = true; }
+        else if (mine.state.pendingRaise) { mv = { action: 'accept' }; accepted = true; }
+        else mv = mine.state.legalMoves.find((m) => m.action === 'play');
+        const res = await call('POST', `/api/rooms/${code}/move`, players[seat].token, { move: mv });
+        if (res.status !== 200) { check('truco online: jogada legal aceita', false, res.data.error); break; }
+        view = res.data;
+      }
+      check('truco online: pedido de truco aceito e mão terminou valendo 3',
+        raised && accepted && (view.state.phase === 'handEnd' || view.state.finished)
+        && view.state.score[0] + view.state.score[1] === 3,
+        `placar ${view.state.score} em ${steps} passos`);
+      const trucoBot = await call('POST', '/api/rooms', players[0].token, { game: 'truco', league: 'Bronze', mode: 'bot' });
+      check('truco contra computador: você + parceiro bot contra 2 bots',
+        trucoBot.data.status === 'playing' && trucoBot.data.players.length === 4
+        && trucoBot.data.players.filter((pl) => pl.isBot).length === 3);
+    }
+
+    // Blackjack contra a banca + revanche mantendo saldo
+    {
+      const p = (await call('POST', '/api/players', null, { name: 'VinteUm' })).data;
+      let view = (await call('POST', '/api/rooms', p.token, { game: 'blackjack', league: 'Bronze', mode: 'bot' })).data;
+      check('blackjack: mesa solo contra a banca, saldo de fichas da sessão',
+        view.status === 'playing' && view.state.phase === 'bet' && view.state.balance === 500);
+      view = (await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'bet', amount: 50 } })).data;
+      check('blackjack: cartas distribuídas e carta da banca escondida',
+        view.state.playerCards.length === 2
+        && (view.state.finished || view.state.dealerCards[1].hidden === true));
+      let guard = 0;
+      while (!view.state.finished && guard++ < 10)
+        view = (await call('POST', `/api/rooms/${view.code}/move`, p.token,
+          { move: { action: view.state.playerValue < 15 ? 'hit' : 'stand' } })).data;
+      const balanceAfter = view.state.balance;
+      check('blackjack: mão terminou com banca revelada', view.state.finished && !view.state.dealerCards.some((c) => c.hidden));
+      view = (await call('POST', `/api/rooms/${view.code}/rematch`, p.token, {})).data;
+      check('blackjack: revanche na mesma sala mantém o saldo da sessão',
+        view.state.round === 2 && view.state.phase === 'bet' && view.state.balance === balanceAfter);
+    }
+
+    // Pife online: compra/descarte com mãos escondidas
+    {
+      const a = (await call('POST', '/api/players', null, { name: 'PifeAna' })).data;
+      const b = (await call('POST', '/api/players', null, { name: 'PifeBia' })).data;
+      const created = await call('POST', '/api/rooms', a.token, { game: 'pife', league: 'Bronze', mode: 'online' });
+      await call('POST', `/api/rooms/${created.data.code}/join`, b.token, {});
+      let view = (await call('POST', `/api/rooms/${created.data.code}/start`, a.token, { fillBots: false })).data;
+      check('pife online: começou com 9 cartas e mão do outro escondida',
+        view.status === 'playing' && view.state.myHand.length === 9 && !view.state.hands && !view.state.stock);
+      const players = [a, b];
+      let steps = 0;
+      while (!view.state.finished && steps++ < 8) {
+        const seat = view.state.turn;
+        const mine = (await call('GET', `/api/rooms/${created.data.code}`, players[seat].token)).data;
+        const mv = mine.state.phase === 'draw' ? { action: 'drawStock' }
+          : { action: 'discard', index: 0 };
+        view = (await call('POST', `/api/rooms/${created.data.code}/move`, players[seat].token, { move: mv })).data;
+      }
+      check('pife online: compra e descarte alternando a vez', steps >= 4 && view.status === 'playing');
+    }
+
+    // Paciência Klondike solo
+    {
+      const p = (await call('POST', '/api/players', null, { name: 'Paciencia' })).data;
+      let view = (await call('POST', '/api/rooms', p.token, { game: 'klondike', league: 'Bronze', mode: 'bot' })).data;
+      check('klondike: solo com 7 colunas e monte de 24',
+        view.status === 'playing' && view.state.tableau.length === 7 && view.state.stockCount === 24);
+      view = (await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'draw' } })).data;
+      check('klondike: comprar do monte vira carta no descarte',
+        view.state.stockCount === 23 && !!view.state.wasteTop && view.state.moves === 1);
+      view = (await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'undo' } })).data;
+      check('klondike: desfazer volta o monte', view.state.stockCount === 24 && view.state.moves === 0);
+      view = (await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'newGame' } })).data;
+      check('klondike: novo jogo redistribui', view.state.stockCount === 24 && view.state.moves === 0);
+    }
+
+    // Sinuca online 1x1 sincronizada
+    {
+      const a = (await call('POST', '/api/players', null, { name: 'SinucaAna' })).data;
+      const b = (await call('POST', '/api/players', null, { name: 'SinucaBia' })).data;
+      const created = await call('POST', '/api/rooms', a.token, { game: 'sinuca8', league: 'Bronze', mode: 'online' });
+      let view = (await call('POST', `/api/rooms/${created.data.code}/join`, b.token, {})).data;
+      check('sinuca online: mesa montada com 16 bolas', view.status === 'playing' && view.state.balls.length === 16);
+      const shot = await call('POST', `/api/rooms/${created.data.code}/move`, a.token,
+        { move: { action: 'shoot', angle: 0, power: 0.9 } });
+      const guestView = (await call('GET', `/api/rooms/${created.data.code}`, b.token)).data;
+      check('sinuca online: tacada sincronizada (mesmo resultado nos dois aparelhos)',
+        shot.status === 200 && guestView.state.shotSeq === 1
+        && JSON.stringify(guestView.state.balls) === JSON.stringify(shot.data.state.balls)
+        && guestView.state.lastShot.frames.length > 5);
+      const poolBot = await call('POST', '/api/rooms', a.token, { game: 'sinuca8', league: 'Bronze', mode: 'bot' });
+      check('sinuca contra computador: sala criada e mesa pronta',
+        poolBot.data.status === 'playing' && poolBot.data.state.balls.length === 16);
+    }
 
     // Bingo contra o computador: bolinha sozinha e revanche na mesma sala.
     const botBingo = (await call('POST', '/api/players', null, { name: 'BingoBot' })).data;
