@@ -81,7 +81,7 @@ async function main() {
   const server = spawn('node', ['server.js'], {
     cwd: path.join(__dirname, '..'),
     // Prazo de aceite da revanche curto no teste (produção: 60s).
-    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile, REMATCH_ACCEPT_MS: '3000' },
+    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile, REMATCH_ACCEPT_MS: '3000', BINGO_DRAW_MS: '300' },
     stdio: 'pipe',
   });
   try {
@@ -221,7 +221,130 @@ async function main() {
     await playGame('domino', host, guest, 300);
     await playGame('xadrez', host, guest, 120);
     await playGame('ludo', host, guest, 1500);
-    await playGame('bingo', host, guest, 12);
+
+    // ---- Bingo com vários jogadores: sala p/ até 10, bolinha sozinha ----
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const bp = [];
+    for (const name of ['BingoAna', 'BingoBia', 'BingoCaio', 'BingoDuda'])
+      bp.push((await call('POST', '/api/players', null, { name })).data);
+    const bRoom2 = await call('POST', '/api/rooms', bp[0].token, { game: 'bingo', league: 'Bronze', mode: 'online' });
+    const bCode = bRoom2.data.code;
+    check('bingo multi: sala criada aguardando, 1/10', bRoom2.data.status === 'waiting'
+      && bRoom2.data.playerCount === 1 && bRoom2.data.maxPlayers === 10);
+    for (let i = 1; i < 4; i++)
+      await call('POST', `/api/rooms/${bCode}/join`, bp[i].token, {});
+    const bWait = await call('GET', `/api/rooms/${bCode}`, bp[0].token);
+    check('bingo multi: 4 jogadores na sala de espera', bWait.data.status === 'waiting'
+      && bWait.data.playerCount === 4 && bWait.data.players.length === 4);
+    const bOpen = await call('GET', '/api/rooms', bp[0].token);
+    const bOpenRoom = bOpen.data.rooms.find((r) => r.code === bCode);
+    check('bingo multi: salas abertas mostram 4/10', !!bOpenRoom
+      && bOpenRoom.playerCount === 4 && bOpenRoom.maxPlayers === 10);
+    const bStartGuest = await call('POST', `/api/rooms/${bCode}/start`, bp[1].token, {});
+    check('bingo multi: só o anfitrião começa', bStartGuest.status === 403);
+    const bStart = await call('POST', `/api/rooms/${bCode}/start`, bp[0].token, {});
+    check('bingo multi: anfitrião começou com 4 jogadores', bStart.data.status === 'playing'
+      && bStart.data.playerCount === 4);
+    const bLatePlayer = (await call('POST', '/api/players', null, { name: 'BingoTarde' })).data;
+    const bLateJoin = await call('POST', `/api/rooms/${bCode}/join`, bLatePlayer.token, {});
+    check('bingo multi: entrar depois que começou é recusado', bLateJoin.status === 409);
+    const bCards = [];
+    for (const pl of bp) bCards.push((await call('GET', `/api/rooms/${bCode}`, pl.token)).data.state.myCard.join(','));
+    check('bingo multi: cartelas distintas p/ cada jogador', new Set(bCards).size === 4);
+    const bFalse = await call('POST', `/api/rooms/${bCode}/move`, bp[1].token, { move: { action: 'claim', kind: 'line' } });
+    check('bingo multi: bingo falso recusado pelo servidor', bFalse.status === 400, bFalse.data.error);
+    const bDrawManual = await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'draw' } });
+    check('bingo multi: sorteio manual recusado (bolinha sorteia sozinha)', bDrawManual.status === 400);
+    // Pausar pelo anfitrião congela o sorteio; convidado não pausa.
+    await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'pause' } });
+    const bPaused1 = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data.state.drawn.length;
+    const bPauseGuest = await call('POST', `/api/rooms/${bCode}/move`, bp[2].token, { move: { action: 'resume' } });
+    await sleep(1000);
+    const bPaused2 = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data.state.drawn.length;
+    check('bingo multi: pausa do anfitrião congela as bolas', bPaused1 === bPaused2 && bPauseGuest.status === 403,
+      `${bPaused1} -> ${bPaused2} bolas`);
+    await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'resume' } });
+    // Sorteio automático: sem ninguém apertar nada, as bolas avançam.
+    const bBefore = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data.state.drawn.length;
+    await sleep(1600);
+    const bAfter = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data.state.drawn.length;
+    check('bingo multi: bolinha sorteia sozinha', bAfter > bBefore, `${bBefore} -> ${bAfter} bolas`);
+    // Joga até alguém fechar linha e gritar (ou empate na mesma bola).
+    const hasLine = (view) => {
+      const drawn = new Set(view.state.drawn);
+      const m = view.state.myCard.map((n) => n === 0 || drawn.has(n));
+      const lines = [];
+      for (let r = 0; r < 5; r++) lines.push([0,1,2,3,4].map((c) => r * 5 + c));
+      for (let c = 0; c < 5; c++) lines.push([0,1,2,3,4].map((r) => r * 5 + c));
+      lines.push([0,6,12,18,24], [4,8,12,16,20]);
+      return lines.some((l) => l.every((i) => m[i]));
+    };
+    let bView = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data;
+    for (let i = 0; i < 160 && !bView.state.finished; i++) {
+      for (const pl of bp) {
+        const mine = (await call('GET', `/api/rooms/${bCode}`, pl.token)).data;
+        if (mine.state.finished) { bView = mine; break; }
+        if (hasLine(mine)) {
+          const claim = await call('POST', `/api/rooms/${bCode}/move`, pl.token, { move: { action: 'claim', kind: 'line' } });
+          if (claim.status === 200) { bView = claim.data; break; }
+        }
+      }
+      if (!bView.state.finished) { await sleep(350); bView = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data; }
+    }
+    check('bingo multi: rodada terminou com vencedor ou empate na mesma bola',
+      bView.state.finished && (bView.state.winner !== null || bView.state.draw),
+      bView.state.draw ? 'empate' : `vencedor: ${bView.winnerName}`);
+    check('bingo multi: cartela vencedora é revelada', bView.state.draw
+      ? (bView.state.winnerCards?.length >= 2 || bView.state.drawn.length >= 75)
+      : !!bView.state.winnerCard);
+    const bPoints = [];
+    for (const pl of bp) bPoints.push((await call('GET', '/api/me', pl.token)).data.points);
+    const bExpected = bp.map((_, seat) => bView.state.draw ? 110 : seat === bView.state.winner ? 130 : 105);
+    check('bingo multi: pontos uma única vez (vitória 30, participação 5, empate 10)',
+      JSON.stringify(bPoints) === JSON.stringify(bExpected), bPoints.join('/'));
+    // Revanche: convidado pede, mas quem começa é o anfitrião, na mesma sala.
+    const bWant = await call('POST', `/api/rooms/${bCode}/rematch`, bp[1].token, {});
+    check('bingo multi: convidado pede revanche e aguarda o anfitrião',
+      bWant.data.state.round === 1 && bWant.data.state.finished);
+    const bingoAgain = await call('POST', `/api/rooms/${bCode}/rematch`, bp[0].token, {});
+    check('bingo multi: anfitrião joga novamente, rodada 2 na mesma sala c/ 4 jogadores',
+      bingoAgain.data.code === bCode && bingoAgain.data.status === 'playing' && bingoAgain.data.state.round === 2
+      && bingoAgain.data.playerCount === 4 && !bingoAgain.data.state.finished);
+    const bPoints2 = [];
+    for (const pl of bp) bPoints2.push((await call('GET', '/api/me', pl.token)).data.points);
+    check('bingo multi: revanche não duplica pontos', JSON.stringify(bPoints2) === JSON.stringify(bPoints));
+    // Sair no meio: jogo continua p/ os demais; anfitrião sai, outro assume.
+    const bLeave = await call('POST', `/api/rooms/${bCode}/resign`, bp[3].token, {});
+    check('bingo multi: um sai e o jogo continua', bLeave.data.status === 'playing' && bLeave.data.playerCount === 3);
+    await call('POST', `/api/rooms/${bCode}/resign`, bp[0].token, {});
+    const bNewHost = (await call('GET', `/api/rooms/${bCode}`, bp[1].token)).data;
+    check('bingo multi: anfitrião saiu, próximo jogador assume', bNewHost.isHost === true
+      && bNewHost.status === 'playing' && bNewHost.playerCount === 2);
+
+    // Jogo rápido de bingo: entra na sala aberta em vez de criar outra.
+    const q1 = (await call('POST', '/api/players', null, { name: 'BingoRapido1' })).data;
+    const q2 = (await call('POST', '/api/players', null, { name: 'BingoRapido2' })).data;
+    const q3 = (await call('POST', '/api/players', null, { name: 'BingoRapido3' })).data;
+    const qr1 = await call('POST', '/api/rooms', q1.token, { game: 'bingo', league: 'Prata', mode: 'quick' });
+    const qr2 = await call('POST', '/api/rooms', q2.token, { game: 'bingo', league: 'Prata', mode: 'quick' });
+    const qr3 = await call('POST', '/api/rooms', q3.token, { game: 'bingo', league: 'Prata', mode: 'quick' });
+    check('bingo rápido: todos caem na mesma sala aberta (3/10)',
+      qr1.data.code === qr2.data.code && qr2.data.code === qr3.data.code
+      && qr3.data.status === 'waiting' && qr3.data.playerCount === 3);
+
+    // Bingo contra o computador: bolinha sozinha e revanche na mesma sala.
+    const botBingo = (await call('POST', '/api/players', null, { name: 'BingoBot' })).data;
+    const bbRoom = await call('POST', '/api/rooms', botBingo.token, { game: 'bingo', league: 'Bronze', mode: 'bot' });
+    await sleep(1300);
+    const bbView = (await call('GET', `/api/rooms/${bbRoom.data.code}`, botBingo.token)).data;
+    check('bingo bot: bolinha sorteia sozinha contra o computador',
+      bbView.status === 'playing' && (bbView.state.drawn.length >= 2 || bbView.state.finished),
+      `${bbView.state.drawn.length} bolas`);
+    if (!bbView.state.finished)
+      await call('POST', `/api/rooms/${bbRoom.data.code}/resign`, botBingo.token, {});
+    const bbingoAgain = await call('POST', `/api/rooms/${bbRoom.data.code}/rematch`, botBingo.token, {});
+    check('bingo bot: jogar novamente abre rodada 2 na mesma sala',
+      bbingoAgain.data.code === bbRoom.data.code && bbingoAgain.data.state.round === 2 && !bbingoAgain.data.state.finished);
 
     // Jogo rápido (pareamento)
     const quick1 = await call('POST', '/api/rooms', host.token, { game: 'velha', league: 'Prata', mode: 'quick' });
