@@ -56,9 +56,24 @@ quem abre o link cai direto na partida.
   afogamento).
 - **Ludo:** 2 jogadores, sair da base com 6, captura, casas seguras (★),
   corredor final e centro com número exato. Três 6 seguidos perde a vez.
-- **Bingo:** cartela 5×5, sorteio a cada ~2,5s, marcação automática; vence
-  quem gritar BINGO primeiro com linha/coluna/diagonal (ou cartela cheia).
-  Grito falso é recusado e bloqueia novo grito por 8 segundos.
+- **Bingo com vários jogadores:** sala para **até 10 jogadores** (os outros
+  jogos continuam de 2). O anfitrião cria a sala, convida pelo link/código
+  (ou o pessoal entra pelas salas abertas, que mostram quantos já estão
+  dentro, ex.: 3/10, ou pelo jogo rápido) e aperta **"Começar o bingo"**
+  com pelo menos 2 jogadores; contra o computador dá para jogar sozinho.
+  Cada jogador tem sua cartela 5×5, sem cartelas repetidas na mesma sala.
+  **A bolinha sorteia sozinha** no servidor a cada 3 segundos — ninguém
+  precisa apertar botão; a tela mostra a bola atual grande, as últimas
+  bolas e o globo com todas as que já saíram. O anfitrião pode pausar,
+  continuar e mudar a velocidade (devagar/normal/rápido). Marcação
+  automática ou na mão (botão na tela). Vence quem gritar BINGO primeiro
+  com linha/coluna/diagonal (ou cartela cheia); grito falso é recusado e
+  bloqueia novo grito por 8 segundos; se dois fecharem na mesma bola, é
+  empate. A cartela vencedora é mostrada para todos. No fim, **"Jogar
+  novamente" continua na mesma sala**: quem decide é o anfitrião (os
+  demais pedem revanche e aguardam), com cartelas novas e placar da
+  sessão. Quem sair no meio sai da sala e o jogo continua; se o
+  anfitrião sair, o próximo jogador assume.
 - Todos os jogos também têm modo **contra o computador** (nível simples).
 
 ## Testar no seu computador
@@ -126,6 +141,7 @@ não há garantia de gratuidade permanente):
 | `PORT` | Porta do servidor (a hospedagem define sozinha) | `3000` |
 | `DB_PATH` | Onde fica o banco SQLite | `./arena.db` |
 | `REMATCH_ACCEPT_MS` | Prazo (ms) p/ os dois aceitarem a revanche | `60000` |
+| `BINGO_DRAW_MS` | Intervalo (ms) do sorteio automático do bingo | `3000` |
 
 ### Domínio próprio (opcional)
 
