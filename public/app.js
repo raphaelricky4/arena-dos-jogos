@@ -173,13 +173,17 @@ function enterRoom() {
   stopPoll();
   pollTimer = setInterval(pollRoom, 1200);
 }
+let lastAwardedKey = null;
 async function pollRoom() {
   if (!room || screen !== 'room') return stopPoll();
   try {
     const fresh = await api(`/api/rooms/${room.code}`);
     const changed = JSON.stringify(fresh) !== JSON.stringify(room);
     room = fresh;
-    if (changed) renderRoom(false);
+    // Empate: pontos já caíram e a contagem da nova rodada anda a cada poll.
+    const awardKey = room.state?.finished ? `${room.code}:${room.state.round || 1}` : null;
+    if (awardKey && awardKey !== lastAwardedKey) { lastAwardedKey = awardKey; refreshMe(); }
+    if (changed || (room.state?.finished && room.state?.draw)) renderRoom(false);
     // Bingo contra o computador: sorteio automático ritmado.
     if (room.mode === 'bot' && room.game === 'bingo' && room.status === 'playing'
         && Date.now() - (room.state.lastDrawAt || 0) > 2800) {
@@ -192,13 +196,17 @@ async function sendMove(move, silent = false) {
     room = await api(`/api/rooms/${room.code}/move`, { method: 'POST', body: { move } });
     selFrom = selTile = null;
     renderRoom(false);
-    if (room.status === 'finished') refreshMe();
+    if (room.status === 'finished' || room.state?.finished) refreshMe();
   } catch (e) { if (!silent) toast(e.message); }
 }
 window.sendMove = sendMove;
 window.resign = async () => {
   if (!confirm('Desistir desta partida?')) return;
   try { room = await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} }); renderRoom(false); refreshMe(); }
+  catch (e) { toast(e.message); }
+};
+window.rematchNow = async () => {
+  try { room = await api(`/api/rooms/${room.code}/rematch`, { method: 'POST', body: {} }); selFrom = selTile = null; renderRoom(false); }
   catch (e) { toast(e.message); }
 };
 window.claimAbandon = async () => {
@@ -216,6 +224,17 @@ window.copyCode = async () => {
   try { await navigator.clipboard.writeText(room.code); toast('Código copiado!'); } catch { toast('Código: ' + room.code); }
 };
 
+function sessionLine() {
+  const s = room.state;
+  if (!s) return '';
+  const ses = s.session || { wins: [0, 0], draws: 0 };
+  const round = s.round || 1;
+  if (round <= 1 && !ses.draws && !ses.wins[0] && !ses.wins[1]) return '';
+  return `<div class="center muted" style="font-weight:800">
+    Rodada ${round} · Placar da sessão: ${esc(room.hostName || '—')} ${ses.wins[0]} × ${ses.wins[1]} ${esc(room.guestName || '—')}
+    ${ses.draws ? `· ${ses.draws} empate${ses.draws > 1 ? 's' : ''}` : ''}
+  </div>`;
+}
 function playersHeader() {
   const s = room.state;
   const myTurn = s && !s.finished && room.game !== 'bingo' && s.turn === room.seat;
@@ -227,6 +246,7 @@ function playersHeader() {
     </div>`;
   return `
     <div class="vs">${box(room.hostName, 0)}<div class="vs-mid">VS</div>${box(room.guestName, 1)}</div>
+    ${sessionLine()}
     <div class="center mt">
       ${room.status === 'waiting' ? '<span class="turn-pill wait-pill">● Procurando jogador...</span>'
         : s?.finished ? ''
@@ -251,13 +271,28 @@ function renderRoom(scrollTop = true) {
         <div class="mt"><button class="btn-outline" onclick="copyCode()">📋 Copiar código</button></div>
         <p class="muted" style="font-size:.88rem">Aguardando adversário entrar... (a sala expira em 15 minutos)</p>
       </div>`;
+  } else if (s?.finished && s.draw && room.status === 'playing') {
+    // Empate: ninguém sai da partida — a próxima rodada começa sozinha.
+    const secs = Math.max(0, Math.ceil(((s.rematchAt || 0) - Date.now()) / 1000));
+    body = `
+      <div class="card victory">
+        <div class="big">🤝</div>
+        <h2>EMPATE!</h2>
+        <p class="muted">Vocês ganharam 10 pontos cada nesta rodada.</p>
+        ${sessionLine()}
+        ${renderBoard(true)}
+        <p class="gold" style="font-weight:900">🔁 Nova rodada começando ${secs > 0 ? `em ${secs}s` : 'agora'}... sem sair da partida!</p>
+        <button class="btn mt" onclick="rematchNow()">▶ Jogar de novo agora</button>
+        <div class="mt"><button class="btn-outline" onclick="resign()">Sair da partida</button></div>
+      </div>`;
   } else if (s?.finished) {
     const iWon = s.winner === room.seat;
     body = `
       <div class="card victory">
         <div class="big">${s.draw ? '🤝' : iWon ? '🏆' : '💪'}</div>
         <h2>${s.draw ? 'EMPATE!' : iWon ? 'VOCÊ VENCEU!' : 'DERROTA'}</h2>
-        <p class="muted">${s.draw ? 'Vocês ganharam 10 pontos cada.' : iWon ? `+${room.winPoints} pontos para você!` : '+5 pontos de participação. A próxima é sua!'}</p>
+        <p class="muted">${s.draw ? 'Sessão encerrada após o empate.' : iWon ? `+${room.winPoints} pontos para você!` : '+5 pontos de participação. A próxima é sua!'}</p>
+        ${sessionLine()}
         ${renderBoard(true)}
         <button class="btn mt" onclick="go('lobby')">Jogar de novo</button>
         <div class="mt"><button class="btn-outline" onclick="go('home')">Voltar ao Menu</button></div>
@@ -518,7 +553,7 @@ async function renderHistory() {
     <div class="card">
       ${rows.length ? rows.map((r) => `
         <div class="room-row">
-          <div><strong>${GAMES[r.game].icon} ${GAMES[r.game].name}</strong> · ${r.league}<br>
+          <div><strong>${GAMES[r.game].icon} ${GAMES[r.game].name}</strong> · ${r.league}${r.round > 1 ? ` · rodada ${r.round}` : ''}<br>
           <span class="muted">contra ${esc(r.opponent || '—')} · ${new Date(r.at).toLocaleString('pt-BR')}</span></div>
           <strong class="${r.result === 'vitória' ? 'green' : r.result === 'derrota' ? 'red' : 'gold'}">${r.result}</strong>
         </div>`).join('') : '<p class="muted">Nenhuma partida ainda. Bora jogar!</p>'}
