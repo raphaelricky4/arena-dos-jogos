@@ -195,8 +195,10 @@ async function renderLobby() {
         ? 'Você entra numa sala de bingo aberta (até 10 jogadores) ou cria uma e aguarda a galera. A bolinha sorteia sozinha!'
         : selGame === 'ludo'
         ? 'Você entra numa sala de ludo aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa a partida. Tire 1 ou 6 para sair da base!'
+        : selGame === 'domino'
+        ? 'Você entra numa sala de dominó aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa e escolhe: individual ou em dupla (2x2)!'
         : 'Procuramos um adversário na mesma liga. Se não houver ninguém, você aguarda na sala.'}</p>
-      <button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : selGame === 'ludo' ? '🔗 Criar sala de ludo e convidar a galera' : '🔗 Criar sala e convidar amigo'}</button>
+      <button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : selGame === 'ludo' ? '🔗 Criar sala de ludo e convidar a galera' : selGame === 'domino' ? '🔗 Criar sala de dominó e convidar a galera' : '🔗 Criar sala e convidar amigo'}</button>
       <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">${selGame === 'ludo' ? '🤖 Jogar sozinho (você + 3 computadores)' : '🤖 Jogar contra o computador'}</button></div>
     </div>
     <div class="card">
@@ -248,7 +250,7 @@ async function pollRoom() {
     if (awardKey && awardKey !== lastAwardedKey) { lastAwardedKey = awardKey; refreshMe(); }
     // Rodada encerrada: re-renderiza a cada poll p/ andar as contagens
     // (nova rodada do empate e prazo de aceite da revanche).
-    if (changed || room.state?.finished || room.game === 'bingo') renderRoom(false);
+    if (changed || room.state?.finished || room.game === 'bingo' || room.game === 'ludo') renderRoom(false);
     // Bingo: a bolinha sorteia sozinha no servidor — nada a apertar aqui.
   } catch { /* rede oscilou: tenta no próximo ciclo */ }
 }
@@ -262,8 +264,8 @@ async function sendMove(move, silent = false) {
 }
 window.sendMove = sendMove;
 window.resign = async () => {
-  const multi = (room.game === 'bingo' || room.game === 'ludo') && room.mode === 'online';
-  if (!confirm(multi ? `Sair desta sala de ${room.game === 'ludo' ? 'ludo' : 'bingo'}? O jogo continua para os outros.` : 'Desistir desta partida?')) return;
+  const multi = ['bingo', 'ludo', 'domino'].includes(room.game) && room.mode === 'online';
+  if (!confirm(multi ? `Sair desta sala de ${GAMES[room.game].name.toLowerCase()}? O jogo continua para os outros.` : 'Desistir desta partida?')) return;
   try {
     room = await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} });
     refreshMe();
@@ -289,7 +291,8 @@ window.findOpponent = async () => {
 };
 window.startMulti = async () => {
   const fillBots = !!document.getElementById('fillBots')?.checked;
-  try { room = await api(`/api/rooms/${room.code}/start`, { method: 'POST', body: { fillBots } }); renderRoom(false); }
+  const teamMode = !!document.getElementById('teamMode')?.checked;
+  try { room = await api(`/api/rooms/${room.code}/start`, { method: 'POST', body: { fillBots, teamMode } }); renderRoom(false); }
   catch (e) { toast(e.message); }
 };
 window.startBingo = window.startMulti;
@@ -311,6 +314,8 @@ window.shareInvite = async () => {
     ? `Vem jogar Bingo comigo na Arena dos Jogos! Sala para até 10 jogadores, liga ${room.league} (vitória vale ${room.winPoints} pontos) e a bolinha sorteia sozinha. Abre o link e cai direto na sala: ${url}`
     : room.game === 'ludo'
     ? `Vem jogar Ludo comigo na Arena dos Jogos! Sala para até 4 jogadores, liga ${room.league} (vitória vale ${room.winPoints} pontos). Abre o link e cai direto na sala: ${url}`
+    : room.game === 'domino'
+    ? `Vem jogar Dominó comigo na Arena dos Jogos! Sala para até 4 jogadores (individual ou em dupla), liga ${room.league} (vitória vale ${room.winPoints} pontos). Abre o link e cai direto na sala: ${url}`
     : `Vem jogar ${GAMES[room.game].name} comigo na Arena dos Jogos! Liga ${room.league} (vitória vale ${room.winPoints} pontos). É só abrir o link que você cai direto na partida: ${url}`;
   if (navigator.share) { try { await navigator.share({ title: 'Arena dos Jogos', text, url }); return; } catch {} }
   try { await navigator.clipboard.writeText(text); toast('Convite copiado! Cole onde quiser.'); }
@@ -326,7 +331,15 @@ function sessionLine() {
   const ses = s.session || { wins: [0, 0], draws: 0 };
   const round = s.round || 1;
   if (round <= 1 && !ses.draws && !ses.wins.some((w) => w)) return '';
-  if (room.game === 'bingo' || room.game === 'ludo') {
+  if (room.game === 'domino' && s.teamMode) {
+    const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+    return `<div class="center muted" style="font-weight:800">
+      Rodada ${round} · Placar das duplas: ${name(0)} + ${name(2)} <strong>${ses.wins[0] || 0}</strong>
+      × <strong>${ses.wins[1] || 0}</strong> ${name(1)} + ${name(3)}
+      ${ses.draws ? `· ${ses.draws} empate${ses.draws > 1 ? 's' : ''}` : ''}
+    </div>`;
+  }
+  if (['bingo', 'ludo', 'domino'].includes(room.game) && (room.players || []).length > 2) {
     const placar = (room.players || []).map((pl) => `${esc(pl.name)} ${ses.wins[pl.seat] || 0}`).join(' · ');
     return `<div class="center muted" style="font-weight:800">
       Rodada ${round} · Placar da sessão: ${placar}
@@ -347,30 +360,36 @@ const LUDO_COLORS = [
 function multiPlayersHeader() {
   const s = room.state;
   const isLudo = room.game === 'ludo';
+  const isDomino = room.game === 'domino';
   const chips = (room.players || []).map((pl) => {
     const color = isLudo ? LUDO_COLORS[pl.seat] : null;
-    const isTurn = isLudo && s && !s.finished && s.turn === pl.seat;
+    const isTurn = (isLudo || isDomino) && s && !s.finished && s.turn === pl.seat;
     return `
-    <div class="player-box" style="padding:8px 4px;${pl.left ? 'opacity:.45' : ''}${isTurn ? `;border-color:${color.hex};box-shadow:0 0 0 2px ${color.hex}` : ''}">
+    <div class="player-box" style="padding:8px 4px;${pl.left ? 'opacity:.45' : ''}${isTurn && color ? `;border-color:${color.hex};box-shadow:0 0 0 2px ${color.hex}` : isTurn ? ';border-color:var(--green2);box-shadow:0 0 0 2px var(--green2)' : ''}">
       <div class="avatar" style="margin:0 auto;width:36px;height:36px;font-size:1rem${color ? `;background:${color.hex}` : ''}">${pl.isBot ? '🤖' : esc((pl.name || '?')[0].toUpperCase())}</div>
       <strong style="font-size:.9rem">${esc(pl.name)}</strong>
       ${color ? `<br><span style="color:${color.hex};font-size:.8rem;font-weight:900">● ${color.name}</span>` : ''}
       ${pl.isHost ? '<br><span class="gold" style="font-size:.78rem;font-weight:900">👑 anfitrião</span>' : ''}
       ${pl.isMe ? '<br><span class="muted" style="font-size:.78rem">(você)</span>' : ''}
       ${pl.left ? '<br><span class="muted" style="font-size:.78rem">saiu</span>' : ''}
-      ${isTurn ? '<br><span class="green" style="font-size:.78rem;font-weight:900">🎲 vez dele(a)</span>' : ''}
+      ${isTurn ? `<br><span class="green" style="font-size:.78rem;font-weight:900">${isDomino ? '🁢' : '🎲'} vez dele(a)</span>` : ''}
+      ${isDomino && s?.teamMode ? `<br><span class="muted" style="font-size:.78rem">${pl.seat % 2 === room.seat % 2 ? (pl.isMe ? 'sua dupla' : '🤝 seu parceiro') : 'dupla adversária'}</span>` : ''}
+      ${isDomino && pl.tileCount !== null && pl.tileCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">🁢 ${pl.tileCount} pedra${pl.tileCount === 1 ? '' : 's'}</span>` : ''}
       ${isLudo && pl.pawnsHome !== null && pl.pawnsHome !== undefined ? `<br><span class="muted" style="font-size:.78rem">🏠 ${pl.pawnsHome}/4 no centro</span>` : ''}
-      ${!isLudo && s && pl.markedCount !== null && pl.markedCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">${pl.markedCount}/25 marcados</span>` : ''}
+      ${room.game === 'bingo' && s && pl.markedCount !== null && pl.markedCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">${pl.markedCount}/25 marcados</span>` : ''}
     </div>`;
   }).join('');
-  const turnPlayer = isLudo && s && !s.finished ? (room.players || []).find((pl) => pl.seat === s.turn) : null;
+  const turnPlayer = (isLudo || isDomino) && s && !s.finished ? (room.players || []).find((pl) => pl.seat === s.turn) : null;
   return `
     <div class="center muted" style="font-weight:900">👥 ${room.playerCount}/${room.maxPlayers} jogadores</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin-top:8px">${chips}</div>
     ${sessionLine()}
     <div class="center mt">
-      ${room.status === 'waiting' ? `<span class="turn-pill wait-pill">● Sala de espera do ${isLudo ? 'ludo' : 'bingo'}</span>`
+      ${room.status === 'waiting' ? `<span class="turn-pill wait-pill">● Sala de espera do ${isLudo ? 'ludo' : isDomino ? 'dominó' : 'bingo'}</span>`
         : s?.finished ? ''
+        : isDomino ? (s.turn === room.seat
+            ? '<span class="turn-pill">🟢 Sua vez!</span>'
+            : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')}${s.teamMode && s.turn % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}</span>`)
         : isLudo ? (s.turn === room.seat
             ? '<span class="turn-pill">🟢 Sua vez!</span>'
             : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')} (${LUDO_COLORS[s.turn].name})</span>`)
@@ -381,6 +400,7 @@ function multiPlayersHeader() {
 }
 function playersHeader() {
   if (room.game === 'bingo' || room.game === 'ludo') return multiPlayersHeader();
+  if (room.game === 'domino' && (room.mode === 'online' || (room.players || []).length > 2)) return multiPlayersHeader();
   const s = room.state;
   const myTurn = s && !s.finished && s.turn === room.seat;
   const box = (name, seat) => `
@@ -411,9 +431,10 @@ function renderRoom(scrollTop = true) {
       <p class="muted">${room.status === 'expired' ? 'Esta sala expirou. Crie uma nova e convide de novo!' : 'O anfitrião cancelou esta sala.'}</p>
       <button class="btn mt" onclick="go('lobby')">Voltar aos jogos</button>
     </div>`;
-  } else if (room.status === 'waiting' && (room.game === 'bingo' || room.game === 'ludo')) {
+  } else if (room.status === 'waiting' && ['bingo', 'ludo', 'domino'].includes(room.game)) {
     const isLudo = room.game === 'ludo';
-    const label = isLudo ? 'LUDO' : 'BINGO';
+    const isDomino = room.game === 'domino';
+    const label = isLudo ? 'LUDO' : isDomino ? 'DOMINÓ' : 'BINGO';
     body = `
       <div class="card center" style="border-color:var(--gold)">
         <div class="muted" style="letter-spacing:.25em;font-weight:800">SALA DE ${label} · CÓDIGO</div>
@@ -422,22 +443,27 @@ function renderRoom(scrollTop = true) {
         Mande o <strong style="color:var(--text)">link de convite</strong>: quem abrir cai direto aqui — só escolhe o nome e entra.</p>
         <p style="font-weight:900">👥 Já estão na sala (${room.playerCount}/${room.maxPlayers}):<br>
           ${(room.players || []).filter((pl) => !pl.left).map((pl) =>
-            esc(pl.name) + (pl.isHost ? ' 👑' : '')
+            (isDomino ? `${pl.seat + 1}. ` : '') + esc(pl.name) + (pl.isHost ? ' 👑' : '')
             + (isLudo ? ` <span style="color:${LUDO_COLORS[pl.seat].hex}">● ${LUDO_COLORS[pl.seat].name}</span>` : '')
           ).join('<br>')}</p>
+        ${isDomino ? '<p class="muted" style="font-size:.9rem">Modo: o anfitrião escolhe ao começar — <strong>individual</strong> (2 a 4 jogadores, cada um por si) ou <strong>em dupla 2x2</strong> (jogadores <strong>1 + 3</strong> contra <strong>2 + 4</strong>, pela ordem de entrada; o computador completa a mesa se faltar gente).</p>' : ''}
         <button class="btn" onclick="shareInvite()">🔗 Compartilhar convite</button>
         <div class="mt"><button class="btn-outline" onclick="copyCode()">📋 Copiar código</button></div>
         ${room.isHost
-          ? `${isLudo ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
+          ? `${isDomino ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
+               <input type="checkbox" id="teamMode" style="width:22px;height:22px">
+               Jogar em dupla (2x2) 🤝</label>` : ''}
+             ${(isLudo || isDomino) ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
                <input type="checkbox" id="fillBots" checked style="width:22px;height:22px">
                Completar a mesa até 4 com o computador 🤖</label>` : ''}
-             <div class="mt"><button class="btn-gold" ${!isLudo && room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startMulti()">${isLudo ? '🎲 Começar o ludo' : '🎱 Começar o bingo'}</button></div>
+             <div class="mt"><button class="btn-gold" ${room.game === 'bingo' && room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startMulti()">${isLudo ? '🎲 Começar o ludo' : isDomino ? '🁢 Começar o dominó' : '🎱 Começar o bingo'}</button></div>
              <p class="muted" style="font-size:.88rem">${room.playerCount < 2
-               ? (isLudo ? 'Você pode começar só com computadores ou chamar a galera pelo link.'
+               ? (isLudo || isDomino ? 'Você pode começar só com computadores ou chamar a galera pelo link.'
                          : 'Chame pelo menos mais 1 jogador para começar. (Ou jogue contra o computador no lobby.)')
                : isLudo ? 'Quando começar, ninguém mais entra nesta partida. Quem não completar a mesa, o computador preenche se a opção estiver marcada.'
+               : isDomino ? 'Quando começar, ninguém mais entra nesta partida. Em dupla, parceiros ficam um de frente pro outro (1 + 3 contra 2 + 4) e o computador completa a mesa se faltar gente.'
                : 'Quando começar, ninguém mais entra nesta rodada e a bolinha sorteia sozinha.'}</p>`
-          : `<p class="gold" style="font-weight:900">⏳ Aguardando o anfitrião (${esc(room.hostName)}) começar o ${isLudo ? 'ludo' : 'bingo'}...</p>`}
+          : `<p class="gold" style="font-weight:900">⏳ Aguardando o anfitrião (${esc(room.hostName)}) começar o ${isLudo ? 'ludo' : isDomino ? 'dominó' : 'bingo'}...</p>`}
         <div class="mt"><button class="btn-outline" onclick="resign()">${room.isHost ? 'Cancelar sala' : 'Sair da sala'}</button></div>
         <p class="muted" style="font-size:.88rem">A sala de espera expira em 15 minutos sem ninguém entrar.</p>
       </div>`;
@@ -467,13 +493,13 @@ function renderRoom(scrollTop = true) {
         <div class="mt"><button class="btn-outline" onclick="resign()">Sair da partida</button></div>
       </div>`;
   } else if (s?.finished) {
-    const iWon = s.winner === room.seat;
+    const iWon = s.winningSeats ? s.winningSeats.includes(room.seat) : s.winner === room.seat;
     const r = s.rematch;
     const iAccepted = !!r?.accepts?.[room.seat];
     const oppAccepted = !!r?.accepts?.[1 - room.seat];
     const secsLeft = r ? Math.max(0, Math.ceil((r.deadline - Date.now()) / 1000)) : 0;
     let actions = '';
-    if ((room.game === 'bingo' || room.game === 'ludo') && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
+    if (['bingo', 'ludo', 'domino'].includes(room.game) && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
       const wantCount = (r.accepts || []).filter(Boolean).length;
       actions = room.isHost || room.mode === 'bot'
         ? `<button class="btn mt" onclick="rematchNow()">▶ Jogar novamente</button>
@@ -517,8 +543,8 @@ function renderRoom(scrollTop = true) {
     body = `
       <div class="card victory">
         <div class="big">${s.draw ? '🤝' : iWon ? '🏆' : '💪'}</div>
-        <h2>${s.draw ? 'EMPATE!' : iWon ? 'VOCÊ VENCEU!' : room.maxPlayers > 2 && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
-        <p class="muted">${s.draw ? 'Rodada empatada.' : iWon ? `+${room.winPoints} pontos para você!` : '+5 pontos de participação. A próxima é sua!'}</p>
+        <h2>${s.draw ? 'EMPATE!' : s.teamMode && iWon ? 'SUA DUPLA VENCEU! 🤝' : iWon ? 'VOCÊ VENCEU!' : s.teamMode ? 'A OUTRA DUPLA VENCEU' : room.maxPlayers > 2 && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
+        <p class="muted">${s.draw ? 'Rodada empatada.' : iWon ? `+${room.winPoints} pontos para você${s.teamMode ? ' e seu parceiro' : ''}!` : '+5 pontos de participação. A próxima é sua!'}</p>
         ${sessionLine()}
         ${renderBoard(true)}
         ${actions}
@@ -723,39 +749,67 @@ function handTileSvg(t) {
   return `<svg viewBox="0 0 1 2" aria-label="Pedra ${t[0]} por ${t[1]}">${dominoTileSvg(p)}</svg>`;
 }
 function boardDomino(s, finished) {
+  const n = s.hands.length;
   const myHand = s.hands[room.seat] || [];
-  const oppHand = s.hands[1 - room.seat] || []; // só vem revelada no fim da rodada
   const legal = finished ? [] : s.legalMoves;
   const myTurn = !finished && s.turn === room.seat;
   const playable = new Set(legal.filter((m) => m.tile).map((m) => m.tile.join('-')));
   const canDraw = legal.some((m) => m.action === 'draw');
   const canPass = legal.some((m) => m.action === 'pass');
   const selSides = selTile ? legal.filter((m) => m.tile && m.tile.join('-') === selTile.join('-')).map((m) => m.side) : [];
-  const oppName = (room.seat === 0 ? room.guestName : room.hostName) || 'Adversário';
+  const nameOf = (seat) => (room.players || []).find((pl) => pl.seat === seat)?.name
+    || (seat === 0 ? room.hostName : seat === 1 ? room.guestName : null) || `Jogador ${seat + 1}`;
   const ses = s.session || { wins: [0, 0], draws: 0 };
-  const backs = Array.from({ length: Math.min(s.opponentCount, 14) },
-    () => '<span class="domino-back"></span>').join('');
+  const counts = s.handCounts || s.hands.map((h) => h.length);
+  const seatBox = (seat, pos) => {
+    if (seat === null || seat === undefined || seat >= n) return '<div></div>';
+    const backs = Array.from({ length: Math.min(counts[seat], 10) },
+      () => '<span class="domino-back"></span>').join('');
+    const partner = s.teamMode && seat % 2 === room.seat % 2 && seat !== room.seat;
+    return `<div class="domino-seat ${pos} ${!finished && s.turn === seat ? 'turn' : ''} ${partner ? 'partner' : ''}">
+      <div class="domino-backs">${backs || '<span class="domino-opp-empty">sem pedras</span>'}</div>
+      <small>${partner ? '🤝 ' : ''}${esc(nameOf(seat))}${partner ? ' (parceiro)' : ''}: ${counts[seat]} pedra${counts[seat] === 1 ? '' : 's'}${!finished && s.turn === seat ? ' · vez dele(a)' : ''}</small>
+    </div>`;
+  };
+  // Mesa p/ 4: parceiro (ou quem está de frente) no topo, adversários
+  // nas laterais, suas pedras grandes embaixo. Com 3: um de cada lado.
+  const topSeat = n === 4 ? (room.seat + 2) % 4 : n === 2 ? 1 - room.seat : null;
+  const leftSeat = n >= 3 ? (room.seat + 1) % n : null;
+  const rightSeat = n >= 3 ? (room.seat + n - 1) % n : null;
+  const score = s.teamMode
+    ? `${esc(nameOf(0))} + ${esc(nameOf(2))} <strong>${ses.wins[0] || 0}</strong> × <strong>${ses.wins[1] || 0}</strong> ${esc(nameOf(1))} + ${esc(nameOf(3))}`
+    : n > 2
+    ? s.hands.map((_, seat) => `${esc(nameOf(seat))} <strong>${ses.wins[seat] || 0}</strong>`).join(' · ')
+    : `Você <strong>${ses.wins[room.seat] || 0}</strong> × <strong>${ses.wins[1 - room.seat] || 0}</strong> ${esc(nameOf(1 - room.seat))}`;
+  const reveal = finished ? s.hands.map((hand, seat) => seat !== room.seat && hand.length ? `
+    <div class="domino-reveal">
+      <small>Pedras que sobraram com ${esc(nameOf(seat))}${s.teamMode && seat % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}:</small>
+      <div class="domino-reveal-row">${hand.map((t) => `<span class="domino-mini">${handTileSvg(t)}</span>`).join('')}</div>
+    </div>` : '').join('') : '';
+  const sumsLine = s.sums ? `<p class="domino-sums">${s.draw ? 'Mesa trancada e empate!' : s.teamSums ? 'Fim da rodada em dupla!' : 'Fim da rodada!'}
+    Pontos na mão: ${s.hands.map((_, seat) => `${seat === room.seat ? 'você' : esc(nameOf(seat))} <strong>${s.sums[seat]}</strong>`).join(' · ')}
+    ${s.teamSums ? `<br>Duplas: ${esc(nameOf(0))} + ${esc(nameOf(2))} <strong>${s.teamSums[0]}</strong> × <strong>${s.teamSums[1]}</strong> ${esc(nameOf(1))} + ${esc(nameOf(3))}` : ''}</p>` : '';
   return `<div class="domino-table">
     <div class="domino-top">
-      <div class="domino-score" title="Placar da sessão">Você <strong>${ses.wins[room.seat]}</strong> × <strong>${ses.wins[1 - room.seat]}</strong> ${esc(oppName)}</div>
-      <div class="domino-opp">
-        <div class="domino-backs">${backs || '<span class="domino-opp-empty">sem pedras</span>'}</div>
-        <small>${esc(oppName)}: ${s.opponentCount} pedra${s.opponentCount === 1 ? '' : 's'}</small>
-      </div>
+      <div class="domino-score" title="Placar da sessão">${s.teamMode ? '🤝 Duplas: ' : ''}${score}</div>
+      ${seatBox(topSeat, 'top')}
       <button class="domino-pile ${canDraw ? 'can-draw' : ''}" ${canDraw ? `onclick="sendMove({action:'draw'})"` : 'disabled'}
         title="${canDraw ? 'Comprar do monte' : 'Monte'}">
         <span class="domino-back pile-back"></span>
         <small>Monte<br><strong>${s.pileCount}</strong></small>
       </button>
     </div>
-    ${s.chain.length ? dominoChainSvg(s, selSides)
-      : `<div class="domino-empty">${myTurn ? 'A mesa está vazia.<br>Toque numa pedra sua para começar!' : 'A mesa está vazia.<br>Aguardando a primeira pedra...'}</div>`}
+    <div class="domino-middle">
+      ${seatBox(leftSeat, 'side')}
+      <div class="domino-chain-wrap">
+        ${s.chain.length ? dominoChainSvg(s, selSides)
+          : `<div class="domino-empty">${myTurn ? 'A mesa está vazia.<br>Toque numa pedra sua para começar!' : 'A mesa está vazia.<br>Aguardando a primeira pedra...'}</div>`}
+      </div>
+      ${seatBox(rightSeat, 'side')}
+    </div>
     ${s.chain.length ? `<p class="domino-ends">Pontas: <strong>${s.left}</strong> ⬅ ➡ <strong>${s.right}</strong>${selSides.length ? ' · toque no <strong>＋</strong> para jogar' : ''}</p>` : ''}
-    ${finished && oppHand.length ? `<div class="domino-reveal">
-      <small>Pedras que sobraram com ${esc(oppName)}:</small>
-      <div class="domino-reveal-row">${oppHand.map((t) => `<span class="domino-mini">${handTileSvg(t)}</span>`).join('')}</div>
-    </div>` : ''}
-    ${s.sums ? `<p class="domino-sums">${s.winner === null || s.winner === undefined ? 'Mesa trancada!' : 'Fim da rodada!'} Pontos na mão: você <strong>${s.sums[room.seat]}</strong> × ${esc(oppName)} <strong>${s.sums[1 - room.seat]}</strong>${s.winner !== null && s.winner !== undefined && myHand.length + oppHand.length ? ' (quem bateu fica com 0)' : ''}</p>` : ''}
+    ${reveal}
+    ${sumsLine}
     <div class="domino-hand">
       ${myHand.map((t) => {
         const key = t.join('-');
@@ -848,11 +902,16 @@ function ludoPawnSvg(p, idx, x, y, scale, movable, anim = null) {
     </g>
   </g>`;
 }
-function ludoDiceHtml(value) {
+let lastLudoDiceSeq = '';
+function ludoDiceHtml(value, seq = null) {
   if (!value) return '<div class="ludo-dice empty">?</div>';
   const pips = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] }[value];
-  return `<div class="ludo-dice" aria-label="Dado: ${value}">${Array.from({ length: 9 }, (_, i) =>
-    `<span class="${pips.includes(i) ? 'pip' : ''}"></span>`).join('')}</div>`;
+  // Anima só quando é uma rolagem nova (seq muda), não a cada atualização.
+  const key = seq === null ? '' : `${room?.code || ''}:${seq}`;
+  const rolling = key && key !== lastLudoDiceSeq;
+  if (rolling) lastLudoDiceSeq = key;
+  return `<div class="ludo-dice-wrap"><div class="ludo-dice ${rolling ? 'rolling' : ''}" aria-label="Dado: ${value}">${Array.from({ length: 9 }, (_, i) =>
+    `<span class="${pips.includes(i) ? 'pip' : ''}"></span>`).join('')}</div><span class="ludo-dice-num">${value}</span></div>`;
 }
 function boardLudo(s, finished) {
   const movable = finished ? [] : s.legalMoves.filter((m) => m.pawn !== undefined).map((m) => m.pawn);
@@ -962,20 +1021,34 @@ function boardLudo(s, finished) {
     total: pawns.reduce((a, x) => a + Math.max(0, x), 0),
   })).sort((a, b) => b.home - a.home || b.total - a.total);
   const order = finished && s.finishOrder?.length ? s.finishOrder : standings.map((x) => x.p);
+  // Última rolagem guardada no servidor: aparece para TODOS na sala
+  // (quem rolou, a cor e o número), destacada por alguns segundos e
+  // fixa até a próxima rolagem. Histórico curto: últimas 5.
+  const last = s.lastRollInfo || (s.lastRoll ? { player: s.turn, value: s.lastRoll } : null);
+  const fresh = !!(last?.at && Date.now() - last.at < 4000);
+  const history = (s.rollHistory || []).slice(-5).reverse();
+  const rollLabel = (r) => `🎲 <strong style="color:${LUDO_COLORS[r.player].dark}">${esc(nameOf(r.player))}</strong> (${LUDO_COLORS[r.player].name.toLowerCase()}) tirou <strong>${r.value}</strong>`;
   return `<div class="ludo-wrap">
     <p class="center" style="margin:0 0 8px">Você é o <strong style="color:${LUDO_COLORS[room.seat].hex}">● ${LUDO_COLORS[room.seat].name}</strong>
       · ${s.pawns.length} jogadores na mesa</p>
     ${svg}
     <div class="ludo-controls">
-      ${ludoDiceHtml(s.dice || s.lastRoll)}
+      ${ludoDiceHtml(last?.value || s.dice || s.lastRoll, last?.seq)}
       <div style="flex:1">
+        ${last ? `<p class="ludo-last-roll ${fresh ? 'fresh' : ''}" style="border-color:${LUDO_COLORS[last.player].hex}">${rollLabel(last)}</p>`
+               : `<p class="muted" style="margin:0;font-weight:800">Ninguém rolou o dado ainda.</p>`}
         ${myTurn && s.phase === 'roll' ? `<button class="btn" onclick="sendMove({action:'roll'})">🎲 Rolar o dado</button>` : ''}
-        ${myTurn && s.phase === 'move' ? `<p class="gold" style="font-weight:900;margin:0">Tirou ${s.dice}! Toque num peão brilhando para mover.</p>` : ''}
-        ${!finished && !myTurn ? `<p class="muted" style="margin:0">Vez de <strong style="color:${LUDO_COLORS[s.turn].hex}">${esc(nameOf(s.turn))} (${LUDO_COLORS[s.turn].name})</strong>${s.lastRoll ? ` · último dado: ${s.lastRoll}` : ''}</p>` : ''}
-        ${finished ? `<p class="gold" style="font-weight:900;margin:0">🏁 Ordem de chegada: ${order.map((seat, i) =>
+        ${myTurn && s.phase === 'move' ? `<p class="gold" style="font-weight:900;margin:6px 0 0">Você tirou ${s.dice}! Toque num peão brilhando para mover.</p>` : ''}
+        ${!finished && !myTurn ? `<p class="muted" style="margin:6px 0 0">${s.phase === 'move'
+          ? `<strong style="color:${LUDO_COLORS[s.turn].hex}">${esc(nameOf(s.turn))}</strong> está escolhendo o peão...`
+          : `Vez de <strong style="color:${LUDO_COLORS[s.turn].hex}">${esc(nameOf(s.turn))} (${LUDO_COLORS[s.turn].name})</strong> rolar o dado`}</p>` : ''}
+        ${finished ? `<p class="gold" style="font-weight:900;margin:6px 0 0">🏁 Ordem de chegada: ${order.map((seat, i) =>
           `${i + 1}º ${esc(nameOf(seat))} (${LUDO_COLORS[seat].name})`).join(' · ')}</p>` : ''}
       </div>
     </div>
+    ${history.length > 1 ? `<div class="ludo-roll-history"><span class="muted">Últimas rolagens:</span>
+      ${history.map((r) => `<span class="ludo-roll-chip" style="border-color:${LUDO_COLORS[r.player].hex}"><i style="background:${LUDO_COLORS[r.player].hex}"></i>${esc(nameOf(r.player))} 🎲 ${r.value}</span>`).join('')}
+    </div>` : ''}
     <div class="ludo-standings">
       ${standings.map(({ p, home }) => `<span class="${s.turn === p && !finished ? 'turn' : ''}">
         <i style="background:${LUDO_COLORS[p].hex}"></i>${esc(nameOf(p))} · 🏠 ${home}/4</span>`).join('')}
@@ -1015,7 +1088,7 @@ function boardBingo(s, finished) {
       ${last ? `<div class="muted">Bola atual</div><span class="ball last" style="width:72px;height:72px;font-size:1.8rem">${last}</span>`
              : '<p class="muted">Preparando o globo... a primeira bolinha já sai sozinha!</p>'}
       <p class="muted" style="font-size:.9rem">${s.drawn.length}/75 bolas sorteadas
-        ${finished ? '' : s.paused ? '· ⏸️ sorteio pausado' : `· próxima bola em ${secsNext}s (sorteia sozinha a cada ${Math.round((s.drawIntervalMs || 3000) / 1000)}s)`}</p>
+        ${finished ? '' : s.paused ? '· ⏸️ sorteio pausado' : `· próxima bola em ${secsNext}s (sorteia sozinha a cada ${((s.drawIntervalMs || 2000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}s)`}</p>
       ${s.drawn.length > 1 ? `<div>Últimas: ${s.drawn.slice(-6, -1).map((n) => `<span class="ball">${n}</span>`).join('')}</div>` : ''}
     </div>
     <h4 class="center" style="margin:12px 0 6px">Sua cartela</h4>
@@ -1037,9 +1110,9 @@ function boardBingo(s, finished) {
       ${s.paused
         ? '<button class="btn-ghost btn-sm" onclick="bingoControl(\'resume\')">▶️ Continuar sorteio</button>'
         : '<button class="btn-ghost btn-sm" onclick="bingoControl(\'pause\')">⏸️ Pausar sorteio</button>'}
-      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','devagar')">🐢 Devagar</button>
-      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','normal')">🎱 Normal</button>
-      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','rapido')">⚡ Rápido</button>
+      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','devagar')">🐢 Devagar (3s)</button>
+      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','normal')">🎱 Normal (2s)</button>
+      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','rapido')">⚡ Rápido (1,2s)</button>
     </div>` : ''}`}
     <h4 class="center" style="margin:16px 0 6px">Globo — bolas que já saíram</h4>
     <div class="center" style="max-width:420px;margin:0 auto">

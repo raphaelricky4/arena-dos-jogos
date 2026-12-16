@@ -66,6 +66,14 @@ input[type=text]:focus{outline:none;border-color:var(--green)}
 .domino-score{background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:6px 9px;font-size:.8rem;color:#e7f5ec;max-width:34%}
 .domino-score strong{color:var(--gold2);font-size:.95rem}
 .domino-opp{text-align:center;flex:1}
+.domino-seat{text-align:center;flex:1;min-width:0;border:1.5px solid transparent;border-radius:12px;padding:4px 2px}
+.domino-seat.turn{border-color:rgba(250,204,21,.85);background:rgba(0,0,0,.28)}
+.domino-seat.partner small{color:#ffe9a8}
+.domino-seat small{color:#cdeeda;font-size:.78rem;font-weight:700;display:block;margin-top:2px;overflow-wrap:anywhere}
+.domino-middle{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;gap:4px}
+.domino-middle .domino-seat.side .domino-backs{flex-direction:column;align-items:center;max-height:150px;overflow:hidden}
+.domino-middle .domino-seat.side .domino-back{width:26px;height:15px}
+.domino-chain-wrap{min-width:0}
 .domino-backs{display:flex;justify-content:center;gap:3px;flex-wrap:wrap;min-height:26px}
 .domino-back{display:inline-block;width:17px;height:26px;border-radius:4px;background:linear-gradient(180deg,#ffffff,#d7dde3);box-shadow:0 2px 4px rgba(0,0,0,.45),inset 0 0 0 1px #b6bfc7}
 .domino-opp small{color:#cdeeda;font-size:.78rem;font-weight:700}
@@ -107,11 +115,20 @@ input[type=text]:focus{outline:none;border-color:var(--green)}
 .ludo-halo{fill:rgba(250,204,21,.34);stroke:#f59e0b;stroke-width:.045;pointer-events:none}
 .ludo-hit{fill:rgba(255,255,255,.01);pointer-events:all}
 .ludo-controls{display:flex;gap:14px;align-items:center;max-width:520px;margin:12px auto 0}
-.ludo-dice{flex:none;width:74px;height:74px;background:linear-gradient(180deg,#fff,#e5e7eb);border-radius:16px;border:2px solid #cbd5e1;box-shadow:0 6px 14px rgba(0,0,0,.3);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:11px;animation:ludo-roll .45s ease}
+.ludo-dice-wrap{position:relative;flex:none}
+.ludo-dice{width:74px;height:74px;background:linear-gradient(180deg,#fff,#e5e7eb);border-radius:16px;border:2px solid #cbd5e1;box-shadow:0 6px 14px rgba(0,0,0,.3);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:11px}
+.ludo-dice.rolling{animation:ludo-roll .45s ease}
 .ludo-dice span{display:flex;align-items:center;justify-content:center}
 .ludo-dice span.pip::after{content:"";width:13px;height:13px;border-radius:50%;background:#111827}
 .ludo-dice.empty{display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:900;color:#9ca3af}
+.ludo-dice-num{position:absolute;right:-9px;bottom:-9px;width:30px;height:30px;border-radius:50%;background:linear-gradient(180deg,#ffe9a8,#d4af37);border:2px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:1.05rem;color:#422006}
 @keyframes ludo-roll{0%{transform:rotate(-14deg) scale(.85)}55%{transform:rotate(10deg) scale(1.08)}100%{transform:rotate(0) scale(1)}}
+.ludo-last-roll{margin:0;background:rgba(255,255,255,.82);border:2.5px solid #c9b48c;border-radius:14px;padding:9px 12px;font-size:1.08rem;color:#1f2937}
+.ludo-last-roll.fresh{animation:ludo-roll-fresh 1s ease;box-shadow:0 0 0 3px rgba(250,204,21,.55),0 6px 16px rgba(0,0,0,.25)}
+@keyframes ludo-roll-fresh{0%{transform:scale(.94)}45%{transform:scale(1.045)}100%{transform:scale(1)}}
+.ludo-roll-history{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;max-width:520px;margin:10px auto 0;font-size:.85rem;font-weight:800}
+.ludo-roll-chip{background:rgba(255,255,255,.72);border:1.5px solid #c9b48c;border-radius:999px;padding:4px 10px;color:#374151}
+.ludo-roll-chip i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .ludo-standings{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-top:12px}
 .ludo-standings span{background:rgba(255,255,255,.72);border:1.5px solid #c9b48c;border-radius:999px;padding:6px 12px;font-size:.86rem;font-weight:800;color:#374151}
 .ludo-standings span.turn{border-color:#16a34a;box-shadow:0 0 0 2px rgba(22,163,74,.45)}
