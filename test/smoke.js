@@ -302,6 +302,47 @@ async function main() {
     Math.random = realRandom;
     check('ludo motor: 6 sai da base com turno extra; três 6 seguidos perde a vez',
       afterSix && ls6.turn === 1 && ls6.dice === null);
+    const ls1 = engine.createGame('ludo', 4);
+    ls1.phase = 'move'; ls1.dice = 1;
+    const exitWithOne = engine.legalMoves('ludo', ls1, 0).length === 4;
+    engine.applyMove('ludo', ls1, 0, { pawn: 0 });
+    check('ludo motor: 1 sai da base, mas NÃO dá turno extra',
+      exitWithOne && ls1.pawns[0][0] === 0 && ls1.turn === 1 && ls1.phase === 'roll');
+    const blockedExit = [2, 3, 4, 5].every((dice) => {
+      const st = engine.createGame('ludo', 4);
+      st.phase = 'move'; st.dice = dice;
+      return engine.legalMoves('ludo', st, 0).length === 0;
+    });
+    check('ludo motor: 2, 3, 4 e 5 não saem da base', blockedExit);
+    const lsBot1 = engine.createGame('ludo', 4);
+    lsBot1.pawns[0] = [-1, 10, 56, 56];
+    lsBot1.phase = 'move'; lsBot1.dice = 1;
+    const botExit = engine.botMove('ludo', lsBot1, 0);
+    engine.applyMove('ludo', lsBot1, 0, botExit);
+    check('ludo motor: computador também sai da base com 1',
+      botExit.pawn === 0 && lsBot1.pawns[0][0] === 0 && lsBot1.turn === 1);
+    // Partida completa só com computadores (semente fixa p/ teste estável).
+    let ludoSeed = 12345;
+    Math.random = () => {
+      ludoSeed = (ludoSeed * 1103515245 + 12345) % 2147483648;
+      return ludoSeed / 2147483648;
+    };
+    const lsFull = engine.createGame('ludo', 4);
+    let ludoSteps = 0, ludoErr = null, exitsWithOne = 0;
+    while (!lsFull.finished && ludoSteps < 20000) {
+      const p = lsFull.turn;
+      const move = engine.botMove('ludo', lsFull, p);
+      if (!move) { ludoErr = 'sem movimento'; break; }
+      const before = move.pawn !== undefined ? lsFull.pawns[p][move.pawn] : null;
+      ludoErr = engine.applyMove('ludo', lsFull, p, move);
+      ludoSteps++;
+      if (ludoErr) break;
+      if (before === -1 && lsFull.lastMove?.dice === 1) exitsWithOne++;
+    }
+    Math.random = realRandom;
+    check('ludo motor: partida completa simulada termina com vencedor',
+      lsFull.finished && lsFull.winner !== null && lsFull.finishOrder.length === 4 && !ludoErr,
+      `${ludoSteps} passos, ${exitsWithOne} saídas da base com 1`);
     const lsWin = engine.createGame('ludo', 4);
     lsWin.pawns[2] = [56, 56, 56, 55]; lsWin.turn = 2; lsWin.phase = 'move'; lsWin.dice = 2;
     const exactBlocked = engine.legalMoves('ludo', lsWin, 2).length === 0;
