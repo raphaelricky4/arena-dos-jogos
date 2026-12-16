@@ -26,6 +26,15 @@ quem abre o link cai direto na partida.
   como WebSocket.
 - **Abandono:** se o adversário ficar 90 segundos sem sinal, o outro pode
   reivindicar a vitória pelo botão "Adversário sumiu".
+- **Empate joga de novo:** se a rodada empatar (jogo da velha, xadrez por
+  afogamento, dominó trancado empatado, bingo sem vencedor etc.), ninguém sai
+  da partida: os 10 pontos do empate e o histórico da rodada são registrados
+  uma única vez e uma nova rodada começa automaticamente em ~4 segundos (ou
+  na hora, pelo botão "Jogar de novo agora"), na mesma sala, com os mesmos
+  jogadores, jogo e liga. A tela mostra a rodada atual e o placar da sessão;
+  quem começa alterna a cada rodada (no xadrez, as brancas sempre começam).
+  Sair/desistir entre rodadas encerra a sessão sem pontos extras. Vale também
+  contra o computador.
 
 ### Regras (resumo honesto)
 

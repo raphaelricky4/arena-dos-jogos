@@ -14,6 +14,7 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'arena.db');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ROOM_TTL_MS = 15 * 60 * 1000; // sala aguardando expira em 15 min
 const ABANDON_MS = 90 * 1000;       // sem sinal por 90s = abandono
+const REMATCH_DELAY_MS = 4000;      // empate: nova rodada automática após 4s
 
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
@@ -31,6 +32,19 @@ db.exec(`
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
     host_seen INTEGER NOT NULL, guest_seen INTEGER
   );
+  CREATE TABLE IF NOT EXISTS results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, room_code TEXT NOT NULL,
+    game TEXT NOT NULL, league TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 1,
+    host_id TEXT NOT NULL, guest_id TEXT, winner_id TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE(room_code, round)
+  );
+`);
+// Histórico antigo (salas encerradas antes da tabela de resultados): importa 1x.
+db.exec(`
+  INSERT OR IGNORE INTO results (room_code, game, league, round, host_id, guest_id, winner_id, created_at)
+  SELECT code, game, league, 1, host_id, guest_id, winner_id, updated_at
+  FROM rooms WHERE status IN ('finished','abandoned');
 `);
 
 const now = () => Date.now();
@@ -80,9 +94,64 @@ function awardPoints(room, state) {
   });
   room.winner_id = state.draw ? null : seats[state.winner];
 }
+// Sessão = sequência de rodadas na mesma sala. Empate não encerra a sessão:
+// registra pontos/histórico da rodada e agenda a próxima rodada automática.
+function sessionOf(state) {
+  return state.session || { wins: [0, 0], draws: 0 };
+}
+function newRoundState(room, round, session, lastResult) {
+  const state = engine.createGame(room.game);
+  state.round = round;
+  state.session = session || { wins: [0, 0], draws: 0 };
+  state.lastResult = lastResult || null;
+  // Quem começa alterna a cada rodada (xadrez: brancas sempre começam; bingo não tem vez).
+  if (room.game !== 'xadrez' && room.game !== 'bingo') state.turn = (round - 1) % 2;
+  if (lastResult?.draw)
+    state.message = `Empate na rodada ${lastResult.round}! Rodada ${round} começou — joguem de novo.`;
+  return state;
+}
+// Fecha a rodada atual uma única vez: pontos, placar da sessão e histórico.
+// Empate mantém a sala em 'playing' com rematchAt; vitória encerra a sessão.
+function finishRound(room, state, endStatus = 'finished') {
+  if (!state.finished || room.points_awarded) return;
+  awardPoints(room, state);
+  const session = sessionOf(state);
+  if (state.draw) session.draws += 1;
+  else if (state.winner === 0 || state.winner === 1) session.wins[state.winner] += 1;
+  state.session = session;
+  state.round = state.round || 1;
+  db.prepare(`INSERT OR IGNORE INTO results (room_code, game, league, round, host_id, guest_id, winner_id, created_at)
+    VALUES (?,?,?,?,?,?,?,?)`)
+    .run(room.code, room.game, room.league, state.round, room.host_id, room.guest_id, room.winner_id, now());
+  if (state.draw) {
+    state.rematchAt = now() + REMATCH_DELAY_MS;
+    room.status = 'playing';
+  } else {
+    room.status = endStatus;
+  }
+  room.state = JSON.stringify(state);
+}
+// Se a rodada empatou e o prazo passou (ou pediram no botão), começa a
+// próxima rodada na mesma sala, com os mesmos jogadores, jogo e liga.
+function advanceRematch(room, force = false) {
+  if (room.status !== 'playing' || !room.state) return false;
+  const state = JSON.parse(room.state);
+  if (!state.finished || !state.draw || !state.rematchAt) return false;
+  if (!force && now() < state.rematchAt) return false;
+  const round = (state.round || 1) + 1;
+  const next = newRoundState(room, round, sessionOf(state), { draw: true, round: state.round || 1 });
+  room.state = JSON.stringify(next);
+  room.points_awarded = 0;
+  room.winner_id = null;
+  saveRoom(room);
+  runBot(room); // se o computador começa a rodada, ele já joga
+  saveRoom(room);
+  return true;
+}
 function runBot(room) {
   if (room.mode !== 'bot' || room.status !== 'playing') return;
   const state = JSON.parse(room.state);
+  if (state.finished) return; // rodada empatada aguardando a próxima
   let guard = 0;
   while (engine.botShouldAct(room.game, state, 1) && guard++ < 40) {
     const mv = engine.botMove(room.game, state, 1);
@@ -92,7 +161,7 @@ function runBot(room) {
     if (room.game === 'bingo') break; // um passo por vez no bingo
   }
   room.state = JSON.stringify(state);
-  if (state.finished) { room.status = 'finished'; awardPoints(room, state); }
+  if (state.finished) finishRound(room, state);
 }
 function roomView(room, playerId) {
   const seat = seatOf(room, playerId);
@@ -160,13 +229,13 @@ async function api(req, res, pathname) {
     return send(res, 200, { ranking: rows });
   }
   if (pathname === '/api/history') {
-    const rows = db.prepare(`SELECT code,game,league,status,winner_id,host_id,guest_id,updated_at FROM rooms
-      WHERE (host_id=? OR guest_id=?) AND status IN ('finished','abandoned') ORDER BY updated_at DESC LIMIT 30`).all(me.id, me.id);
+    const rows = db.prepare(`SELECT room_code AS code, game, league, round, winner_id, host_id, guest_id, created_at
+      FROM results WHERE host_id=? OR guest_id=? ORDER BY created_at DESC, id DESC LIMIT 30`).all(me.id, me.id);
     return send(res, 200, { history: rows.map((r) => ({
-      code: r.code, game: r.game, league: r.league, status: r.status,
+      code: r.code, game: r.game, league: r.league, round: r.round,
       opponent: playerName(r.host_id === me.id ? r.guest_id : r.host_id),
       result: r.winner_id === me.id ? 'vitória' : r.winner_id ? 'derrota' : 'empate',
-      at: r.updated_at,
+      at: r.created_at,
     })) });
   }
   if (pathname === '/api/rooms' && req.method === 'GET') {
@@ -184,7 +253,7 @@ async function api(req, res, pathname) {
         .get(game, league, me.id);
       if (waiting) {
         waiting.guest_id = me.id; waiting.guest_seen = now(); waiting.status = 'playing';
-        waiting.state = JSON.stringify(engine.createGame(game));
+        waiting.state = JSON.stringify(newRoundState(waiting, 1));
         saveRoom(waiting);
         return send(res, 200, roomView(waiting, me.id));
       }
@@ -195,7 +264,7 @@ async function api(req, res, pathname) {
       code, game, league, mode: mode === 'quick' ? 'online' : mode,
       status: mode === 'bot' ? 'playing' : 'waiting',
       host_id: me.id, guest_id: mode === 'bot' ? 'BOT' : null,
-      state: mode === 'bot' ? JSON.stringify(engine.createGame(game)) : null,
+      state: mode === 'bot' ? JSON.stringify(newRoundState({ game }, 1)) : null,
       winner_id: null, points_awarded: 0,
       created_at: now(), updated_at: now(), host_seen: now(), guest_seen: mode === 'bot' ? now() : null,
     };
@@ -206,7 +275,7 @@ async function api(req, res, pathname) {
     return send(res, 201, roomView(room, me.id));
   }
 
-  const m = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})(?:\/(join|move|resign|claim-abandon))?$/);
+  const m = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})(?:\/(join|move|resign|claim-abandon|rematch))?$/);
   if (m) {
     const room = getRoom(m[1]);
     if (!room) return send(res, 404, { error: 'Sala não encontrada. Confira o código do convite.' });
@@ -216,28 +285,37 @@ async function api(req, res, pathname) {
     if (!action && req.method === 'GET') {
       if (seat === 0) room.host_seen = now();
       if (seat === 1) room.guest_seen = now();
-      if (seat >= 0) saveRoom(room);
+      if (seat >= 0) { advanceRematch(room); saveRoom(room); }
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'join' && req.method === 'POST') {
-      if (seat >= 0) return send(res, 200, roomView(room, me.id)); // reconexão
+      if (seat >= 0) { advanceRematch(room); return send(res, 200, roomView(room, me.id)); } // reconexão
       if (room.status === 'expired') return send(res, 410, { error: 'Este convite expirou. Peça uma sala nova.' });
       if (room.status !== 'waiting') return send(res, 409, { error: 'Esta sala já está cheia ou a partida já começou.' });
       if (room.host_id === me.id) return send(res, 400, { error: 'Você já é o dono desta sala.' });
       room.guest_id = me.id; room.guest_seen = now(); room.status = 'playing';
-      room.state = JSON.stringify(engine.createGame(room.game));
+      room.state = JSON.stringify(newRoundState(room, 1));
       saveRoom(room);
       return send(res, 200, roomView(room, me.id));
     }
     if (seat < 0) return send(res, 403, { error: 'Você não está nesta partida.' });
     if (room.status !== 'playing') return send(res, 409, { error: 'A partida não está em andamento.' });
 
+    if (action === 'rematch' && req.method === 'POST') {
+      // Botão "Jogar de novo" na tela de empate: começa já, sem sair da sala.
+      if (!advanceRematch(room, true))
+        return send(res, 409, { error: 'A nova rodada só começa depois de um empate.' });
+      return send(res, 200, roomView(room, me.id));
+    }
     if (action === 'move' && req.method === 'POST') {
+      advanceRematch(room);
       const state = JSON.parse(room.state);
+      if (state.finished)
+        return send(res, 409, { error: 'Rodada empatada! A próxima rodada já vai começar.' });
       const err = engine.applyMove(room.game, state, seat, body.move || {});
       if (err) return send(res, 400, { error: err });
       room.state = JSON.stringify(state);
-      if (state.finished) { room.status = 'finished'; awardPoints(room, state); }
+      if (state.finished) finishRound(room, state);
       saveRoom(room);
       runBot(room);
       saveRoom(room);
@@ -245,9 +323,17 @@ async function api(req, res, pathname) {
     }
     if (action === 'resign' && req.method === 'POST') {
       const state = JSON.parse(room.state);
-      state.finished = true; state.winner = 1 - seat; state.message = 'Adversário desistiu.';
-      room.state = JSON.stringify(state); room.status = 'finished';
-      awardPoints(room, state); saveRoom(room);
+      if (state.finished && state.draw) {
+        // Saiu entre rodadas: encerra a sessão sem pontos extras (o empate já contou).
+        delete state.rematchAt;
+        state.message = 'Um jogador saiu entre as rodadas. Sessão encerrada.';
+        room.state = JSON.stringify(state); room.status = 'finished';
+        saveRoom(room);
+        return send(res, 200, roomView(room, me.id));
+      }
+      state.finished = true; state.draw = false; state.winner = 1 - seat; state.message = 'Adversário desistiu.';
+      room.state = JSON.stringify(state);
+      finishRound(room, state); saveRoom(room);
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'claim-abandon' && req.method === 'POST') {
@@ -256,9 +342,16 @@ async function api(req, res, pathname) {
       if (now() - (oppSeen || 0) < ABANDON_MS)
         return send(res, 400, { error: 'O adversário ainda está conectado. Aguarde 90 segundos sem sinal.' });
       const state = JSON.parse(room.state);
-      state.finished = true; state.winner = seat; state.message = 'Vitória por abandono do adversário.';
-      room.state = JSON.stringify(state); room.status = 'abandoned';
-      awardPoints(room, state); saveRoom(room);
+      if (state.finished && state.draw) {
+        delete state.rematchAt;
+        state.message = 'O adversário saiu entre as rodadas. Sessão encerrada.';
+        room.state = JSON.stringify(state); room.status = 'abandoned';
+        saveRoom(room);
+        return send(res, 200, roomView(room, me.id));
+      }
+      state.finished = true; state.draw = false; state.winner = seat; state.message = 'Vitória por abandono do adversário.';
+      room.state = JSON.stringify(state);
+      finishRound(room, state, 'abandoned'); saveRoom(room);
       return send(res, 200, roomView(room, me.id));
     }
   }
