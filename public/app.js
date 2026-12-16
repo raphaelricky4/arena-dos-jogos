@@ -595,36 +595,149 @@ window.xadrezClick = (i) => {
   if (s.legalMoves.some((m) => m.from === i)) { selFrom = i; renderRoom(false); }
 };
 
-// --- Dominó
-function tileHtml(t, cls = '', onclick = '') {
-  return `<div class="tile ${cls}" ${onclick ? `onclick="${onclick}"` : ''}>${t[0]}<small>${t[1]}</small></div>`;
+// --- Dominó (mesa verde clássica, cadeia em cobra)
+// Layout puro da cadeia: pedras de 2x1 unidades, carroças (dobles) em pé
+// atravessadas e curvas de 90° nas pontas, como na mesa de verdade.
+// (testado em test/smoke.js extraindo esta função)
+function dominoLayout(chain, maxW = 12) {
+  const placed = [];
+  let pos = { x: 0, y: 1.15 }; // junta atual (fim da última pedra), linha central da fileira
+  let dir = 1;
+  const overlaps = (r) => placed.some((p) =>
+    Math.abs(p.cx - r.cx) * 2 < p.w + r.w - 0.02 && Math.abs(p.cy - r.cy) * 2 < p.h + r.h - 0.02);
+  for (const t of chain) {
+    const dbl = t[0] === t[1];
+    const adv = dbl ? 1 : 2;
+    if (placed.length && (dir > 0 ? pos.x + adv > maxW : pos.x - adv < 0)) {
+      // Curva: pedra em pé descendo para a próxima fileira, sob a ponta da anterior.
+      const r = { tile: t, cx: dir > 0 ? pos.x - 0.5 : pos.x + 0.5, cy: pos.y + 1.5, w: 1, h: 2, vert: true, corner: true };
+      while (overlaps(r)) r.cy += 0.5;
+      r.halves = [{ v: t[0], x: r.cx, y: r.cy - 0.5 }, { v: t[1], x: r.cx, y: r.cy + 0.5 }];
+      placed.push(r);
+      pos = { x: dir > 0 ? pos.x - 1 : pos.x + 1, y: r.cy + 0.5 };
+      dir = -dir;
+      continue;
+    }
+    const r = dbl
+      ? { tile: t, cx: pos.x + dir * 0.5, cy: pos.y, w: 1, h: 2, vert: true }
+      : { tile: t, cx: pos.x + dir, cy: pos.y, w: 2, h: 1, vert: false };
+    while (overlaps(r)) r.cx += dir * 0.5;
+    pos = { x: r.cx + dir * (r.w / 2), y: pos.y };
+    r.halves = r.vert
+      ? [{ v: t[0], x: r.cx, y: r.cy - 0.5 }, { v: t[1], x: r.cx, y: r.cy + 0.5 }]
+      : [{ v: t[0], x: r.cx - dir * 0.5, y: r.cy }, { v: t[1], x: r.cx + dir * 0.5, y: r.cy }];
+    placed.push(r);
+  }
+  return placed;
+}
+const PIP_POS = {
+  0: [], 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]],
+  4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]],
+  6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]],
+};
+function pipsSvg(v, cx, cy, scale = 1) {
+  return PIP_POS[v].map(([gx, gy]) =>
+    `<circle cx="${(cx + (gx - 1) * 0.27 * scale).toFixed(3)}" cy="${(cy + (gy - 1) * 0.27 * scale).toFixed(3)}" r="${0.085 * scale}" fill="#1a1a1a"/>`).join('');
+}
+// Pedra branca realista em SVG: corpo, divisória no meio, pino central e pontinhos.
+function dominoTileSvg(p, cls = '', onclick = '') {
+  const g = 0.045; // folga entre pedras vizinhas
+  const x = p.cx - p.w / 2 + g, y = p.cy - p.h / 2 + g, w = p.w - g * 2, h = p.h - g * 2;
+  const divider = p.vert
+    ? `<line x1="${x + 0.08}" y1="${p.cy}" x2="${x + w - 0.08}" y2="${p.cy}" stroke="#9ca3af" stroke-width="0.035"/>`
+    : `<line x1="${p.cx}" y1="${y + 0.08}" x2="${p.cx}" y2="${y + h - 0.08}" stroke="#9ca3af" stroke-width="0.035"/>`;
+  return `<g class="dtile ${cls}" ${onclick ? `onclick="${onclick}"` : ''}>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="0.14" class="dtile-body"/>
+    ${divider}
+    <circle cx="${p.cx}" cy="${p.cy}" r="0.05" fill="#6b7280"/>
+    ${p.halves.map((half) => pipsSvg(half.v, half.x, half.y)).join('')}
+  </g>`;
+}
+function dominoGhostSvg(p, side) {
+  const g = 0.045;
+  return `<g class="dghost" onclick="dominoPlay('${side}')">
+    <rect x="${p.cx - p.w / 2 + g}" y="${p.cy - p.h / 2 + g}" width="${p.w - g * 2}" height="${p.h - g * 2}" rx="0.14"/>
+    <text x="${p.cx}" y="${p.cy + 0.16}" text-anchor="middle">＋</text>
+  </g>`;
+}
+function dominoChainSvg(s, selSides) {
+  const placed = dominoLayout(s.chain);
+  const ghosts = [];
+  if (selTile && selSides.includes('right')) {
+    const oriented = selTile[0] === s.right ? selTile : [selTile[1], selTile[0]];
+    ghosts.push({ p: dominoLayout([...s.chain, oriented]).at(-1), side: 'right' });
+  }
+  if (selTile && selSides.includes('left')) {
+    const oriented = selTile[1] === s.left ? selTile : [selTile[1], selTile[0]];
+    const sim = dominoLayout([oriented, ...s.chain]);
+    const dx = sim[0].cx - sim[1].cx, dy = sim[0].cy - sim[1].cy;
+    ghosts.push({ p: { ...sim[0], cx: placed[0].cx + dx, cy: placed[0].cy + dy }, side: 'left' });
+  }
+  const all = [...placed, ...ghosts.map((g) => g.p)];
+  const minX = Math.min(...all.map((p) => p.cx - p.w / 2)) - 0.25;
+  const maxX = Math.max(...all.map((p) => p.cx + p.w / 2)) + 0.25;
+  const minY = Math.min(...all.map((p) => p.cy - p.h / 2)) - 0.25;
+  const maxY = Math.max(...all.map((p) => p.cy + p.h / 2)) + 0.25;
+  const lastIdx = s.lastMove?.side === 'left' ? 0 : placed.length - 1;
+  return `<svg class="domino-svg" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}" role="img" aria-label="Cadeia de dominó">
+    ${placed.map((p, i) => dominoTileSvg(p, i === lastIdx && s.lastMove ? 'last' : '')).join('')}
+    ${ghosts.map((g) => dominoGhostSvg(g.p, g.side)).join('')}
+  </svg>`;
+}
+// Pedra grande da mão, em pé, fácil de tocar.
+function handTileSvg(t) {
+  const p = { cx: 0.5, cy: 1, w: 1, h: 2, vert: true, halves: [{ v: t[0], x: 0.5, y: 0.5 }, { v: t[1], x: 0.5, y: 1.5 }] };
+  return `<svg viewBox="0 0 1 2" aria-label="Pedra ${t[0]} por ${t[1]}">${dominoTileSvg(p)}</svg>`;
 }
 function boardDomino(s, finished) {
   const myHand = s.hands[room.seat] || [];
+  const oppHand = s.hands[1 - room.seat] || []; // só vem revelada no fim da rodada
   const legal = finished ? [] : s.legalMoves;
+  const myTurn = !finished && s.turn === room.seat;
   const playable = new Set(legal.filter((m) => m.tile).map((m) => m.tile.join('-')));
   const canDraw = legal.some((m) => m.action === 'draw');
   const canPass = legal.some((m) => m.action === 'pass');
   const selSides = selTile ? legal.filter((m) => m.tile && m.tile.join('-') === selTile.join('-')).map((m) => m.side) : [];
-  return `<div class="board-wrap">
-    <p class="center muted" style="margin:0">Adversário: ${s.opponentCount} pedras · Monte: ${s.pileCount}</p>
-    <div class="domino-chain">
-      ${s.chain.length ? s.chain.map((t) => tileHtml(t)).join('') : '<span class="muted">A mesa está vazia. Quem começa joga a primeira pedra!</span>'}
+  const oppName = (room.seat === 0 ? room.guestName : room.hostName) || 'Adversário';
+  const ses = s.session || { wins: [0, 0], draws: 0 };
+  const backs = Array.from({ length: Math.min(s.opponentCount, 14) },
+    () => '<span class="domino-back"></span>').join('');
+  return `<div class="domino-table">
+    <div class="domino-top">
+      <div class="domino-score" title="Placar da sessão">Você <strong>${ses.wins[room.seat]}</strong> × <strong>${ses.wins[1 - room.seat]}</strong> ${esc(oppName)}</div>
+      <div class="domino-opp">
+        <div class="domino-backs">${backs || '<span class="domino-opp-empty">sem pedras</span>'}</div>
+        <small>${esc(oppName)}: ${s.opponentCount} pedra${s.opponentCount === 1 ? '' : 's'}</small>
+      </div>
+      <button class="domino-pile ${canDraw ? 'can-draw' : ''}" ${canDraw ? `onclick="sendMove({action:'draw'})"` : 'disabled'}
+        title="${canDraw ? 'Comprar do monte' : 'Monte'}">
+        <span class="domino-back pile-back"></span>
+        <small>Monte<br><strong>${s.pileCount}</strong></small>
+      </button>
     </div>
-    ${s.chain.length ? `<p class="center" style="margin:4px 0">Pontas: <strong class="gold">${s.left}</strong> ← → <strong class="gold">${s.right}</strong></p>` : ''}
-    <h4 class="center" style="margin:12px 0 0">Suas pedras</h4>
-    <div class="hand">
-      ${myHand.map((t) => tileHtml(t,
-        `${playable.has(t.join('-')) ? 'playable' : ''} ${selTile && selTile.join('-') === t.join('-') ? 'sel' : ''}`,
-        finished ? '' : `dominoClick(${t[0]},${t[1]})`)).join('') || '<span class="muted">Sem pedras!</span>'}
+    ${s.chain.length ? dominoChainSvg(s, selSides)
+      : `<div class="domino-empty">${myTurn ? 'A mesa está vazia.<br>Toque numa pedra sua para começar!' : 'A mesa está vazia.<br>Aguardando a primeira pedra...'}</div>`}
+    ${s.chain.length ? `<p class="domino-ends">Pontas: <strong>${s.left}</strong> ⬅ ➡ <strong>${s.right}</strong>${selSides.length ? ' · toque no <strong>＋</strong> para jogar' : ''}</p>` : ''}
+    ${finished && oppHand.length ? `<div class="domino-reveal">
+      <small>Pedras que sobraram com ${esc(oppName)}:</small>
+      <div class="domino-reveal-row">${oppHand.map((t) => `<span class="domino-mini">${handTileSvg(t)}</span>`).join('')}</div>
+    </div>` : ''}
+    ${s.sums ? `<p class="domino-sums">${s.winner === null || s.winner === undefined ? 'Mesa trancada!' : 'Fim da rodada!'} Pontos na mão: você <strong>${s.sums[room.seat]}</strong> × ${esc(oppName)} <strong>${s.sums[1 - room.seat]}</strong>${s.winner !== null && s.winner !== undefined && myHand.length + oppHand.length ? ' (quem bateu fica com 0)' : ''}</p>` : ''}
+    <div class="domino-hand">
+      ${myHand.map((t) => {
+        const key = t.join('-');
+        const isPlayable = playable.has(key);
+        const isSel = selTile && selTile.join('-') === key;
+        return `<button class="domino-hand-tile ${isSel ? 'sel' : ''} ${myTurn && isPlayable ? 'playable' : ''} ${myTurn && !isPlayable ? 'dim' : ''}"
+          ${finished ? 'disabled' : `onclick="dominoClick(${t[0]},${t[1]})"`} aria-label="Pedra ${t[0]} por ${t[1]}">${handTileSvg(t)}</button>`;
+      }).join('') || '<span class="domino-opp-empty">Sem pedras — você bateu! 🎉</span>'}
     </div>
     ${selSides.length ? `<div class="row mt">
-      ${selSides.includes('left') ? `<button class="btn" onclick="dominoPlay('left')">⬅ Jogar na esquerda (${s.left})</button>` : ''}
-      ${selSides.includes('right') ? `<button class="btn" onclick="dominoPlay('right')">Jogar na direita (${s.right}) ➡</button>` : ''}
+      ${selSides.includes('left') ? `<button class="btn" onclick="dominoPlay('left')">⬅ Jogar na ponta ${s.left}</button>` : ''}
+      ${selSides.includes('right') ? `<button class="btn" onclick="dominoPlay('right')">Jogar na ponta ${s.right} ➡</button>` : ''}
     </div>` : ''}
-    ${canDraw ? `<button class="btn-gold mt" onclick="sendMove({action:'draw'})">Comprar do monte</button>` : ''}
-    ${canPass ? `<button class="btn-gold mt" onclick="sendMove({action:'pass'})">Passar a vez</button>` : ''}
-    ${s.sums ? `<p class="center gold">Mesa trancada! Pontos na mão: você ${s.sums[room.seat]} × adversário ${s.sums[1 - room.seat]}</p>` : ''}
+    ${canDraw ? `<button class="btn-gold mt" onclick="sendMove({action:'draw'})">🁢 Comprar do monte (${s.pileCount} no monte)</button>` : ''}
+    ${canPass ? `<button class="btn-gold mt" onclick="sendMove({action:'pass'})">Passar a vez (monte vazio)</button>` : ''}
   </div>`;
 }
 window.dominoClick = (a, b) => {
@@ -632,10 +745,11 @@ window.dominoClick = (a, b) => {
   if (s.finished || s.turn !== room.seat) return;
   const options = s.legalMoves.filter((m) => m.tile && m.tile[0] === a && m.tile[1] === b);
   if (!options.length) return toast('Essa pedra não encaixa nas pontas.');
-  if (options.length === 1 && !s.chain.length) return sendMove({ tile: [a, b], side: options[0].side });
+  if (!s.chain.length) return sendMove({ tile: [a, b], side: options[0].side });
+  if (selTile && selTile[0] === a && selTile[1] === b) { selTile = null; renderRoom(false); return; }
   selTile = [a, b]; renderRoom(false);
 };
-window.dominoPlay = (side) => { if (selTile) sendMove({ tile: selTile, side }); };
+window.dominoPlay = (side) => { if (selTile) { const t = selTile; selTile = null; sendMove({ tile: t, side }); } };
 
 // --- Ludo
 function boardLudo(s, finished) {
