@@ -35,7 +35,9 @@ async function playGame(game, host, guest, maxSteps) {
   const page = await fetch(`${BASE}/sala/${code}`);
   check(`${game}: link de convite /sala/${code} abre o app`, page.status === 200 && (await page.text()).includes('Arena dos Jogos'));
 
-  const joined = await call('POST', `/api/rooms/${code}/join`, guest.token, {});
+  let joined = await call('POST', `/api/rooms/${code}/join`, guest.token, {});
+  if (game === 'domino') // sala de espera: anfitrião começa (individual, 2 jogadores)
+    joined = await call('POST', `/api/rooms/${code}/start`, host.token, {});
   check(`${game}: convidado entrou pelo código e partida começou`, joined.data.status === 'playing');
 
   const third = await call('POST', '/api/players', null, { name: 'Terceiro' });
@@ -82,7 +84,7 @@ async function main() {
   const server = spawn('node', ['server.js'], {
     cwd: path.join(__dirname, '..'),
     // Prazo de aceite da revanche curto no teste (produção: 60s).
-    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile, REMATCH_ACCEPT_MS: '3000', BINGO_DRAW_MS: '300' },
+    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile, REMATCH_ACCEPT_MS: '3000', BINGO_DRAW_MS: '300', LUDO_BOT_STEP_MS: '250' },
     stdio: 'pipe',
   });
   try {
@@ -272,6 +274,122 @@ async function main() {
     check('dominó: revanche continua na mesma partida',
       domAgain.data.code === dv.code && domAgain.data.state.round === dv.state.round + 1
       && !domAgain.data.state.finished && domAgain.data.state.chain.length <= 1);
+    // Motor: 4 jogadores em dupla, tranca soma a dupla; batida vence a dupla.
+    const domTeam = engine.createGame('domino', 4, { teamMode: true });
+    check('dominó dupla motor: 4 jogadores, 7 pedras cada, monte vazio',
+      domTeam.teamMode && domTeam.hands.every((h) => h.length === 7) && domTeam.pile.length === 0);
+    const dom3 = engine.createGame('domino', 3);
+    check('dominó motor: 3 jogadores individual, 7 pedras cada, monte com 7',
+      !dom3.teamMode && dom3.hands.every((h) => h.length === 7) && dom3.pile.length === 7);
+    const domLock = engine.createGame('domino', 4, { teamMode: true });
+    domLock.chain = [[6, 6]]; domLock.left = 6; domLock.right = 6; domLock.pile = [];
+    domLock.hands = [[[0, 1]], [[5, 5]], [[0, 2]], [[4, 4]]]; // duplas: 3 x 18
+    for (let i = 0; i < 4; i++) engine.applyMove('domino', domLock, domLock.turn, { action: 'pass' });
+    check('dominó dupla motor: tranca soma os parceiros e vence a dupla com menos pontos',
+      domLock.finished && domLock.winnerTeam === 0
+      && JSON.stringify(domLock.winningSeats) === '[0,2]'
+      && JSON.stringify(domLock.teamSums) === '[3,18]');
+    const domBat = engine.createGame('domino', 4, { teamMode: true });
+    domBat.chain = [[6, 6]]; domBat.left = 6; domBat.right = 6; domBat.pile = [];
+    domBat.hands = [[[0, 1]], [[5, 5]], [[6, 3]], [[4, 4]]];
+    domBat.turn = 2;
+    engine.applyMove('domino', domBat, 2, { tile: [6, 3], side: 'right' });
+    check('dominó dupla motor: parceiro bateu, vitória da dupla inteira',
+      domBat.finished && domBat.winnerTeam === 0
+      && JSON.stringify(domBat.winningSeats) === '[0,2]');
+
+    // Sala em dupla com 4 jogadores até o fim da rodada + revanche.
+    const dp = [];
+    for (const name of ['DomAna', 'DomBia', 'DomCaio', 'DomDuda'])
+      dp.push((await call('POST', '/api/players', null, { name })).data);
+    const dTeamRoom = await call('POST', '/api/rooms', dp[0].token, { game: 'domino', league: 'Bronze', mode: 'online' });
+    const dtCode = dTeamRoom.data.code;
+    check('dominó 4 jogadores: sala criada aguardando, 1/4',
+      dTeamRoom.data.status === 'waiting' && dTeamRoom.data.playerCount === 1 && dTeamRoom.data.maxPlayers === 4);
+    for (let i = 1; i < 4; i++) await call('POST', `/api/rooms/${dtCode}/join`, dp[i].token, {});
+    const dtWait = await call('GET', `/api/rooms/${dtCode}`, dp[0].token);
+    check('dominó 4 jogadores: sala de espera cheia 4/4', dtWait.data.playerCount === 4 && dtWait.data.status === 'waiting');
+    const dtFifth = (await call('POST', '/api/players', null, { name: 'DomQuinto' })).data;
+    const dtFull = await call('POST', `/api/rooms/${dtCode}/join`, dtFifth.token, {});
+    check('dominó 4 jogadores: quinto jogador é recusado (sala cheia)', dtFull.status === 409);
+    const dtStartGuest = await call('POST', `/api/rooms/${dtCode}/start`, dp[1].token, { teamMode: true });
+    check('dominó dupla: só o anfitrião começa e escolhe o modo', dtStartGuest.status === 403);
+    let dtView = (await call('POST', `/api/rooms/${dtCode}/start`, dp[0].token, { teamMode: true })).data;
+    check('dominó dupla: começou 2x2, 7 pedras cada, monte vazio, mãos escondidas',
+      dtView.status === 'playing' && dtView.state.teamMode === true
+      && dtView.players.every((pl) => pl.tileCount === 7) && dtView.state.pileCount === 0
+      && dtView.state.hands[0].length === 7 && dtView.state.hands[1].length === 0
+      && dtView.state.hands[2].length === 0 && dtView.state.hands[3].length === 0);
+    let dtSteps = 0, dtTurns = [];
+    while (!dtView.state.finished && dtSteps++ < 300) {
+      const seat = dtView.state.turn;
+      dtTurns.push(seat);
+      const mine = (await call('GET', `/api/rooms/${dtCode}`, dp[seat].token)).data;
+      const moves = mine.state.legalMoves;
+      if (!moves.length) break;
+      const res = await call('POST', `/api/rooms/${dtCode}/move`, dp[seat].token, { move: moves[0] });
+      if (res.status !== 200) { check('dominó dupla: jogada legal aceita', false, res.data.error); break; }
+      dtView = res.data;
+    }
+    check('dominó dupla: rodada completa terminou (batida ou tranca) com placar por dupla',
+      dtView.state.finished && (dtView.state.draw || dtView.state.winningSeats?.length === 2)
+      && Array.isArray(dtView.state.teamSums) && Array.isArray(dtView.state.sums)
+      && dtView.state.hands.every((h, seat) => h.length === dtView.players[seat].tileCount),
+      dtView.state.draw ? 'empate de duplas' : `dupla vencedora: assentos ${dtView.state.winningSeats} em ${dtSteps} jogadas`);
+    check('dominó dupla: turnos alternaram entre as duplas (1,2,3,4...)',
+      dtTurns.slice(0, 8).every((seat, i) => seat === i % 4), dtTurns.slice(0, 8).join(','));
+    const dtPoints = [];
+    for (const pl of dp) dtPoints.push((await call('GET', '/api/me', pl.token)).data.points);
+    const dtExpected = dp.map((_, seat) => dtView.state.draw ? 110
+      : dtView.state.winningSeats.includes(seat) ? 130 : 105);
+    check('dominó dupla: pontos uma única vez (dupla vencedora 30 cada, outra 5)',
+      JSON.stringify(dtPoints) === JSON.stringify(dtExpected), dtPoints.join('/'));
+    if (!dtView.state.draw) {
+      const partnerSeat = dtView.state.winningSeats[1];
+      const dtHist = await call('GET', '/api/history', dp[partnerSeat].token);
+      check('dominó dupla: histórico do parceiro registra vitória',
+        dtHist.data.history.length === 1 && dtHist.data.history[0].result === 'vitória');
+    }
+    const dtWant = await call('POST', `/api/rooms/${dtCode}/rematch`, dp[1].token, {});
+    if (!dtView.state.draw)
+      check('dominó dupla revanche: convidado pede e aguarda o anfitrião',
+        dtWant.data.state.round === 1 && dtWant.data.state.finished);
+    const dtAgain = await call('POST', `/api/rooms/${dtCode}/rematch`, dp[0].token, {});
+    check('dominó dupla revanche: rodada 2 na mesma sala, mesmas duplas',
+      dtAgain.data.code === dtCode && dtAgain.data.state.round === 2
+      && dtAgain.data.state.teamMode === true && dtAgain.data.playerCount === 4
+      && !dtAgain.data.state.finished
+      && dtAgain.data.players.every((pl) => pl.tileCount === 7));
+    const dtPoints2 = [];
+    for (const pl of dp) dtPoints2.push((await call('GET', '/api/me', pl.token)).data.points);
+    check('dominó dupla revanche: não duplica pontos',
+      JSON.stringify(dtPoints2) === JSON.stringify(dtPoints));
+
+    // Individual com 3 jogadores.
+    const ip = [];
+    for (const name of ['DomIndA', 'DomIndB', 'DomIndC'])
+      ip.push((await call('POST', '/api/players', null, { name })).data);
+    const iRoom = await call('POST', '/api/rooms', ip[0].token, { game: 'domino', league: 'Bronze', mode: 'online' });
+    await call('POST', `/api/rooms/${iRoom.data.code}/join`, ip[1].token, {});
+    await call('POST', `/api/rooms/${iRoom.data.code}/join`, ip[2].token, {});
+    let iView = (await call('POST', `/api/rooms/${iRoom.data.code}/start`, ip[0].token, {})).data;
+    check('dominó individual 3 jogadores: começou sem dupla, monte com 7',
+      iView.status === 'playing' && iView.playerCount === 3 && !iView.state.teamMode
+      && iView.state.pileCount === 7 && iView.players.every((pl) => pl.tileCount === 7));
+    let iSteps = 0;
+    while (!iView.state.finished && iSteps++ < 400) {
+      const seat = iView.state.turn;
+      const mine = (await call('GET', `/api/rooms/${iRoom.data.code}`, ip[seat].token)).data;
+      const moves = mine.state.legalMoves;
+      if (!moves.length) break;
+      const res = await call('POST', `/api/rooms/${iRoom.data.code}/move`, ip[seat].token, { move: moves[0] });
+      if (res.status !== 200) { check('dominó individual: jogada legal aceita', false, res.data.error); break; }
+      iView = res.data;
+    }
+    check('dominó individual 3 jogadores: rodada completa terminou com contagem',
+      iView.state.finished && Array.isArray(iView.state.sums) && iView.state.sums.length === 3,
+      `vencedor: ${iView.winnerName || 'empate'} em ${iSteps} jogadas`);
+
     await playGame('xadrez', host, guest, 120);
 
     // ---- Ludo clássico: até 4 jogadores, captura, turno extra, revanche ----
@@ -343,6 +461,14 @@ async function main() {
     check('ludo motor: partida completa simulada termina com vencedor',
       lsFull.finished && lsFull.winner !== null && lsFull.finishOrder.length === 4 && !ludoErr,
       `${ludoSteps} passos, ${exitsWithOne} saídas da base com 1`);
+    check('ludo motor: histórico guarda quem rolou, quanto e quando (últimas rolagens)',
+      lsFull.rollHistory.length >= 5 && lsFull.rollHistory.length <= 12
+      && lsFull.lastRollInfo.seq === lsFull.rollSeq
+      && lsFull.rollHistory[lsFull.rollHistory.length - 1].seq === lsFull.rollSeq
+      && lsFull.rollHistory.every((r, i, arr) => r.value >= 1 && r.value <= 6
+        && r.player >= 0 && r.player < 4 && typeof r.at === 'number'
+        && (i === 0 || r.seq > arr[i - 1].seq)),
+      `${lsFull.rollSeq} rolagens, histórico com ${lsFull.rollHistory.length}`);
     const lsWin = engine.createGame('ludo', 4);
     lsWin.pawns[2] = [56, 56, 56, 55]; lsWin.turn = 2; lsWin.phase = 'move'; lsWin.dice = 2;
     const exactBlocked = engine.legalMoves('ludo', lsWin, 2).length === 0;
@@ -351,6 +477,24 @@ async function main() {
     check('ludo motor: centro só com número exato e vitória com ordem de chegada',
       exactBlocked && lsWin.finished && lsWin.winner === 2 && lsWin.finishOrder.length === 4
       && lsWin.finishOrder[0] === 2);
+
+    // Dado visível para todos: um rola, o outro enxerga quem tirou quanto.
+    const diceA = (await call('POST', '/api/players', null, { name: 'DadoAna' })).data;
+    const diceB = (await call('POST', '/api/players', null, { name: 'DadoBia' })).data;
+    const diceRoom = await call('POST', '/api/rooms', diceA.token, { game: 'ludo', league: 'Bronze', mode: 'online' });
+    await call('POST', `/api/rooms/${diceRoom.data.code}/join`, diceB.token, {});
+    await call('POST', `/api/rooms/${diceRoom.data.code}/start`, diceA.token, {});
+    const diceRoll = await call('POST', `/api/rooms/${diceRoom.data.code}/move`, diceA.token, { move: { action: 'roll' } });
+    const diceSeenByB = (await call('GET', `/api/rooms/${diceRoom.data.code}`, diceB.token)).data;
+    check('ludo dado visível: outro jogador vê quem rolou e o número que saiu',
+      diceRoll.status === 200
+      && diceSeenByB.state.lastRollInfo?.player === 0
+      && diceSeenByB.state.lastRollInfo?.value === diceRoll.data.state.lastRoll
+      && diceSeenByB.state.lastRollInfo?.value >= 1 && diceSeenByB.state.lastRollInfo?.value <= 6
+      && typeof diceSeenByB.state.lastRollInfo?.at === 'number'
+      && diceSeenByB.state.rollHistory?.length === 1
+      && diceSeenByB.players[0].name === 'DadoAna',
+      `DadoAna tirou ${diceSeenByB.state.lastRollInfo?.value}`);
 
     // Sala online com 4 jogadores entrando por código.
     const lp = [];
@@ -460,19 +604,27 @@ async function main() {
       fStart.data.status === 'playing' && fStart.data.playerCount === 4
       && fStart.data.players.filter((pl) => pl.isBot).length === 2);
     const fPlayers = [fHost, fGuest];
-    let fView = fStart.data, fBotPlayed = false;
-    for (let i = 0; i < 120 && !fView.state.finished; i++) {
+    let fView = fStart.data, fBotPlayed = false, fBotRollSeen = false;
+    for (let i = 0; i < 300 && !fView.state.finished; i++) {
+      if (fView.state.lastRollInfo?.player > 1) fBotRollSeen = true;
       const seat = fView.state.turn;
-      if (seat > 1) break; // computador deveria ter jogado sozinho
+      if (seat > 1) { // computador joga uma ação por vez: espera e consulta
+        await new Promise((r) => setTimeout(r, 120));
+        fView = (await call('GET', `/api/rooms/${fRoom.data.code}`, fHost.token)).data;
+        if (fView.state.lastMove?.player > 1) fBotPlayed = true;
+        continue;
+      }
       const mine = (await call('GET', `/api/rooms/${fRoom.data.code}`, fPlayers[seat].token)).data;
       const moves = mine.state.legalMoves;
       if (!moves.length) break;
       fView = (await call('POST', `/api/rooms/${fRoom.data.code}/move`, fPlayers[seat].token, { move: moves[0] })).data;
       if (fView.state.lastMove?.player > 1) fBotPlayed = true;
-      if (fBotPlayed && fView.state.turn <= 1) break;
+      if (fBotPlayed && fBotRollSeen && fView.state.turn <= 1) break;
     }
     check('ludo completar com computador: computadores jogam sozinhos na vez deles',
       fBotPlayed && fView.state.turn <= 1);
+    check('ludo dado visível: rolagem do computador aparece p/ os humanos',
+      fBotRollSeen && fView.state.rollHistory.some((r) => r.player > 1));
 
     // Jogo rápido de ludo: entra na sala aberta em vez de criar outra.
     const lq1 = (await call('POST', '/api/players', null, { name: 'LudoRapido1' })).data;
@@ -489,17 +641,29 @@ async function main() {
       soloRoom.data.status === 'playing' && soloRoom.data.playerCount === 4
       && soloRoom.data.players.filter((pl) => pl.isBot).length === 3
       && soloRoom.data.players[0].color === 'vermelho');
-    let soloView = soloRoom.data, soloBotPlayed = false;
-    for (let i = 0; i < 200 && !soloView.state.finished; i++) {
-      if (soloView.state.turn !== 0) break;
+    let soloView = soloRoom.data, soloBotPlayed = false, soloBotRollBeforeMove = false;
+    for (let i = 0; i < 400 && !soloView.state.finished; i++) {
+      // Dado do computador visível ANTES de ele mover: fase 'move', vez dele.
+      if (soloView.state.turn > 0 && soloView.state.phase === 'move'
+        && soloView.state.lastRollInfo?.player === soloView.state.turn
+        && soloView.state.lastRollInfo?.value === soloView.state.dice)
+        soloBotRollBeforeMove = true;
+      if (soloView.state.turn !== 0) {
+        await new Promise((r) => setTimeout(r, 90));
+        soloView = (await call('GET', `/api/rooms/${soloRoom.data.code}`, solo.token)).data;
+        if (soloView.state.lastMove?.player > 0) soloBotPlayed = true;
+        continue;
+      }
       const moves = soloView.state.legalMoves;
       if (!moves.length) break;
       soloView = (await call('POST', `/api/rooms/${soloRoom.data.code}/move`, solo.token, { move: moves[0] })).data;
       if (soloView.state.lastMove?.player > 0) soloBotPlayed = true;
-      if (soloBotPlayed && i > 6) break;
+      if (soloBotPlayed && soloBotRollBeforeMove && i > 6) break;
     }
     check('ludo sozinho: computadores jogam e a vez volta para você',
       soloBotPlayed && (soloView.state.turn === 0 || soloView.state.finished));
+    check('ludo dado visível: número do computador aparece antes de ele mover',
+      soloBotRollBeforeMove);
     if (!soloView.state.finished)
       soloView = (await call('POST', `/api/rooms/${soloRoom.data.code}/resign`, solo.token, {})).data;
     check('ludo sozinho: desistir encerra a rodada oferecendo revanche',
@@ -533,6 +697,8 @@ async function main() {
     const bStart = await call('POST', `/api/rooms/${bCode}/start`, bp[0].token, {});
     check('bingo multi: anfitrião começou com 4 jogadores', bStart.data.status === 'playing'
       && bStart.data.playerCount === 4);
+    check('bingo: ritmo padrão novo é 2s por bola (um pouco mais rápido)',
+      engine.createGame('bingo', 2).drawIntervalMs === 2000);
     const bLatePlayer = (await call('POST', '/api/players', null, { name: 'BingoTarde' })).data;
     const bLateJoin = await call('POST', `/api/rooms/${bCode}/join`, bLatePlayer.token, {});
     check('bingo multi: entrar depois que começou é recusado', bLateJoin.status === 409);
@@ -551,6 +717,13 @@ async function main() {
     const bPaused2 = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data.state.drawn.length;
     check('bingo multi: pausa do anfitrião congela as bolas', bPaused1 === bPaused2 && bPauseGuest.status === 403,
       `${bPaused1} -> ${bPaused2} bolas`);
+    const bSpeedSlow = await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'speed', speed: 'devagar' } });
+    const bSpeedFast = await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'speed', speed: 'rapido' } });
+    const bSpeedNormal = await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'speed', speed: 'normal' } });
+    check('bingo: velocidades do anfitrião coerentes (devagar 3s, rápido 1,2s, normal volta ao padrão do servidor)',
+      bSpeedSlow.data.state.drawIntervalMs === 3000
+      && bSpeedFast.data.state.drawIntervalMs === 1200
+      && bSpeedNormal.data.state.drawIntervalMs === 300); // 300 = BINGO_DRAW_MS do teste; produção: 2000
     await call('POST', `/api/rooms/${bCode}/move`, bp[0].token, { move: { action: 'resume' } });
     // Sorteio automático: sem ninguém apertar nada, as bolas avançam.
     const bBefore = (await call('GET', `/api/rooms/${bCode}`, bp[0].token)).data.state.drawn.length;
