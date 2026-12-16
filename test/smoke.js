@@ -55,9 +55,11 @@ async function playGame(game, host, guest, maxSteps) {
         const claim = await call('POST', `/api/rooms/${code}/move`, p.token, { move: { action: 'claim', kind: 'line' } });
         if (claim.status === 200) { view = claim.data; break; }
       }
+      if (view.state?.finished) break; // vitória: sessão aguarda revanche
       if (steps >= 12) break; // não espera a cartela fechar no teste
       continue;
     }
+    if (view.state?.finished && !view.state.draw) break; // vitória: aguarda revanche
     if (view.state?.finished && view.state.draw) {
       // Empate: nova rodada na mesma sala, sem sair da partida.
       view = (await call('POST', `/api/rooms/${code}/rematch`, host.token, {})).data;
@@ -78,7 +80,8 @@ async function playGame(game, host, guest, maxSteps) {
 async function main() {
   const server = spawn('node', ['server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile },
+    // Prazo de aceite da revanche curto no teste (produção: 60s).
+    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile, REMATCH_ACCEPT_MS: '3000' },
     stdio: 'pipe',
   });
   try {
@@ -121,8 +124,10 @@ async function main() {
     const winSeq = [[dGuest, 0], [dHost, 3], [dGuest, 1], [dHost, 4], [dGuest, 2]];
     for (const [p, cell] of winSeq)
       dView = (await call('POST', `/api/rooms/${dCode}/move`, p.token, { move: { cell } })).data;
-    check('rodada 2: vitória encerra a sessão com placar atualizado',
-      dView.status === 'finished' && dView.state.session.wins[1] === 1 && dView.state.session.draws === 1);
+    check('rodada 2: vitória mantém a sessão aberta p/ revanche, placar atualizado',
+      dView.status === 'playing' && dView.state.finished && dView.state.session.wins[1] === 1
+      && dView.state.session.draws === 1
+      && dView.state.rematch.accepts[0] === false && dView.state.rematch.accepts[1] === false);
     const dMe3 = await call('GET', '/api/me', dHost.token);
     const dMe4 = await call('GET', '/api/me', dGuest.token);
     check('rodada 2: pontos sem duplicar o empate', dMe3.data.points === 115 && dMe4.data.points === 140,
@@ -131,9 +136,72 @@ async function main() {
     check('histórico: empate e rodada 2 registrados', dHist2.data.history.length === 2
       && dHist2.data.history.some((h) => h.result === 'empate')
       && dHist2.data.history.some((h) => h.result === 'derrota' && h.round === 2));
+    // Revanche online: um aceita e aguarda; o outro aceita e a rodada 3
+    // começa na mesma sala, sem voltar ao menu e sem pontos duplicados.
+    const acc1 = await call('POST', `/api/rooms/${dCode}/rematch`, dHost.token, {});
+    check('revanche: só um aceitou, aguardando o adversário na mesma sala',
+      acc1.data.code === dCode && acc1.data.status === 'playing' && acc1.data.state.round === 2
+      && acc1.data.state.rematch.accepts[0] === true && acc1.data.state.rematch.accepts[1] === false);
+    const acc2 = await call('POST', `/api/rooms/${dCode}/rematch`, dGuest.token, {});
+    check('revanche: os dois aceitaram, rodada 3 na mesma sala, tabuleiro limpo',
+      acc2.data.code === dCode && acc2.data.status === 'playing' && acc2.data.state.round === 3
+      && !acc2.data.state.finished && acc2.data.state.board.every((v) => v === 0)
+      && acc2.data.state.turn === 0 && acc2.data.state.session.wins[1] === 1);
+    const dMe5 = await call('GET', '/api/me', dHost.token);
+    const dMe6 = await call('GET', '/api/me', dGuest.token);
+    check('revanche: aceitar não duplica pontos', dMe5.data.points === 115 && dMe6.data.points === 140);
+
+    // Revanche: um aceita, o outro sai -> sessão encerra sem pontos extras.
+    const rHost = (await call('POST', '/api/players', null, { name: 'RevancheA' })).data;
+    const rGuest = (await call('POST', '/api/players', null, { name: 'RevancheB' })).data;
+    const rRoom = await call('POST', '/api/rooms', rHost.token, { game: 'velha', league: 'Bronze', mode: 'online' });
+    const rCode = rRoom.data.code;
+    await call('POST', `/api/rooms/${rCode}/join`, rGuest.token, {});
+    let rView;
+    for (const [p, cell] of [[rHost, 0], [rGuest, 3], [rHost, 1], [rGuest, 4], [rHost, 2]])
+      rView = (await call('POST', `/api/rooms/${rCode}/move`, p.token, { move: { cell } })).data;
+    check('revanche: vitória abre tela de resultado na mesma sala',
+      rView.status === 'playing' && rView.state.winner === 0 && !!rView.state.rematch);
+    const rAcc = await call('POST', `/api/rooms/${rCode}/rematch`, rHost.token, {});
+    check('revanche: vencedor aceitou e aguarda', rAcc.data.state.rematch.accepts[0] === true
+      && rAcc.data.state.round === 1);
+    const rLeave = await call('POST', `/api/rooms/${rCode}/resign`, rGuest.token, {});
+    check('revanche: outro saiu, sessão encerra sem prender ninguém',
+      rLeave.data.status === 'finished' && rLeave.data.state.rematch.declinedBy === 1);
+    const rMe1 = await call('GET', '/api/me', rHost.token);
+    const rMe2 = await call('GET', '/api/me', rGuest.token);
+    check('revanche: sair não gera pontos extras', rMe1.data.points === 130 && rMe2.data.points === 105,
+      `${rMe1.data.points}/${rMe2.data.points} pts`);
+
+    // Revanche: ninguém aceita no prazo -> expira e encerra a sessão.
+    const tRoom = await call('POST', '/api/rooms', rHost.token, { game: 'velha', league: 'Bronze', mode: 'online' });
+    const tCode = tRoom.data.code;
+    await call('POST', `/api/rooms/${tCode}/join`, rGuest.token, {});
+    for (const [p, cell] of [[rHost, 0], [rGuest, 3], [rHost, 1], [rGuest, 4], [rHost, 2]])
+      await call('POST', `/api/rooms/${tCode}/move`, p.token, { move: { cell } });
+    await call('POST', `/api/rooms/${tCode}/rematch`, rGuest.token, {});
+    await new Promise((r) => setTimeout(r, 3200));
+    const tView = await call('GET', `/api/rooms/${tCode}`, rGuest.token);
+    check('revanche: prazo estourou, sessão encerrada como expirada',
+      tView.data.status === 'finished' && tView.data.state.rematch.expired === true);
+
+    // Contra o computador: "Jogar novamente" começa na hora, mesma sessão.
+    const bPlayer = (await call('POST', '/api/players', null, { name: 'BotRevanche' })).data;
+    const bRoom = await call('POST', '/api/rooms', bPlayer.token, { game: 'velha', league: 'Bronze', mode: 'bot' });
+    const bResign = await call('POST', `/api/rooms/${bRoom.data.code}/resign`, bPlayer.token, {});
+    check('bot: fim de partida oferece revanche (computador já aceitou)',
+      bResign.data.status === 'playing' && bResign.data.state.rematch.accepts[1] === true);
+    const bAgain = await call('POST', `/api/rooms/${bRoom.data.code}/rematch`, bPlayer.token, {});
+    check('bot: jogar novamente abre rodada 2 na mesma sala',
+      bAgain.data.code === bRoom.data.code && bAgain.data.status === 'playing'
+      && bAgain.data.state.round === 2 && !bAgain.data.state.finished
+      && bAgain.data.state.session.wins[1] === 1);
+    const bMe = await call('GET', '/api/me', bPlayer.token);
+    check('bot: pontos da rodada 1 sem duplicar', bMe.data.points === 105);
 
     const velha = await playGame('velha', host, guest, 20);
-    check('velha: partida terminou', velha.view.status === 'finished');
+    check('velha: rodada terminou aguardando revanche', velha.view.status === 'playing'
+      && velha.view.state.finished && !!velha.view.state.rematch);
 
     // Jogada fora da vez / ilegal é recusada
     const room2 = await call('POST', '/api/rooms', host.token, { game: 'xadrez', league: 'Ouro', mode: 'online' });
@@ -143,7 +211,11 @@ async function main() {
     const wrongTurn = await call('POST', `/api/rooms/${room2.data.code}/move`, guest.token, { move: { from: 12, to: 28 } });
     check('xadrez: jogar fora da vez é recusado', wrongTurn.status === 400, wrongTurn.data.error);
     const resign = await call('POST', `/api/rooms/${room2.data.code}/resign`, guest.token, {});
-    check('xadrez: desistência encerra e dá vitória ao outro', resign.data.status === 'finished' && resign.data.winnerName === 'Raphael');
+    check('xadrez: desistência dá vitória ao outro e oferece revanche',
+      resign.data.status === 'playing' && resign.data.winnerName === 'Raphael' && !!resign.data.state.rematch);
+    const decline = await call('POST', `/api/rooms/${room2.data.code}/resign`, guest.token, {});
+    check('xadrez: sair na tela de resultado encerra a sessão',
+      decline.data.status === 'finished' && decline.data.state.rematch.declinedBy === 1);
 
     await playGame('damas', host, guest, 400);
     await playGame('domino', host, guest, 300);
@@ -168,7 +240,8 @@ async function main() {
       const res = await call('POST', `/api/rooms/${bv.code}/move`, host.token, { move: pick(bv.state.legalMoves) });
       bv = res.data;
     }
-    check('contra o computador: partida terminou', bv.status === 'finished');
+    check('contra o computador: rodada terminou aguardando revanche',
+      bv.status === 'playing' && bv.state.finished && !!bv.state.rematch);
 
     const me = await call('GET', '/api/me', host.token);
     check('pontos atualizados após partidas', me.data.points !== 100, `${me.data.points} pts, ${me.data.wins}V/${me.data.draws}E/${me.data.losses}D`);
