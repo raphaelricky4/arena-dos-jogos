@@ -1,0 +1,4 @@
+node_modules/
+arena.db
+*.db-journal
+.DS_Store
