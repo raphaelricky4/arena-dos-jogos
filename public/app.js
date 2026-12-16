@@ -11,7 +11,11 @@ const GAMES = {
 };
 const LEAGUES = { Bronze: 30, Prata: 50, Ouro: 100, Diamante: 200, VIP: 500 };
 
-let me = JSON.parse(localStorage.getItem('arena_me') || 'null');
+let me = null;
+try { me = JSON.parse(localStorage.getItem('arena_me') || 'null'); } catch { me = null; }
+if (!me || !me.token || !me.name) me = null;
+let pendingAction = null; // ação de jogar aguardando o nome do jogador
+let recoveringProfile = null; // evita recuperar a sessão duas vezes ao mesmo tempo
 let screen = 'home';
 let selGame = 'velha';
 let selLeague = 'Bronze';
@@ -27,15 +31,61 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200);
 }
-async function api(path, opts = {}) {
+function saveMe() {
+  try {
+    localStorage.setItem('arena_me', JSON.stringify(me));
+    if (me?.name) localStorage.setItem('arena_name', me.name);
+  } catch { /* navegador sem armazenamento: a sessão vale enquanto a página estiver aberta */ }
+}
+async function rawApi(path, opts = {}) {
   const res = await fetch(path, {
     method: opts.method || 'GET',
     headers: { 'Content-Type': 'application/json', ...(me ? { 'x-token': me.token } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Algo deu errado. Tente de novo.');
+  if (!res.ok) {
+    const err = new Error(data.error || 'Algo deu errado. Tente de novo.');
+    err.status = res.status; err.code = data.code || null;
+    throw err;
+  }
   return data;
+}
+// O banco do plano gratuito pode resetar quando o serviço reinicia: o token
+// salvo deixa de existir no servidor. Em vez de mandar criar conta de novo,
+// recriamos o perfil automaticamente com o mesmo nome e repetimos a ação.
+async function recoverProfile() {
+  if (recoveringProfile) return recoveringProfile;
+  const name = (me?.name || localStorage.getItem('arena_name') || '').trim();
+  if (name.length < 2) return false;
+  recoveringProfile = (async () => {
+    try {
+      me = await rawApi('/api/players', { method: 'POST', body: { name } });
+      saveMe();
+      toast(`Bem-vindo de volta, ${me.name}! Sua sessão foi restaurada.`);
+      return true;
+    } catch { return false; }
+    finally { recoveringProfile = null; }
+  })();
+  return recoveringProfile;
+}
+async function api(path, opts = {}) {
+  try {
+    return await rawApi(path, opts);
+  } catch (e) {
+    const invalidToken = e.status === 401 && path !== '/api/players';
+    if (invalidToken && await recoverProfile()) return rawApi(path, opts);
+    throw e;
+  }
+}
+// Sem perfil: abre o formulário de nome na hora e, depois de criar,
+// continua exatamente a ação que o jogador pediu (jogar, criar sala...).
+function ensureProfile(action) {
+  if (me) return true;
+  pendingAction = action || null;
+  renderProfile();
+  setTimeout(() => document.getElementById('name')?.focus(), 50);
+  return false;
 }
 function nav(active) {
   const item = (id, icon, label) => `<button class="${active === id ? 'sel' : ''}" onclick="go('${id}')"><span class="ic">${icon}</span>${label}</button>`;
@@ -54,9 +104,9 @@ function renderProfile() {
     </div>
     <div class="card">
       <h3 class="center">${pendingCode ? 'Você foi convidado para uma partida! 🎉' : 'Como você quer ser chamado?'}</h3>
-      <p class="muted center">${pendingCode ? 'Escolha seu nome de jogador e caia direto na partida.' : 'Escolha um nome de jogador para começar. Sem senha, sem cadastro chato.'}</p>
-      <input type="text" id="name" maxlength="24" placeholder="Seu nome de jogador" autocomplete="nickname">
-      <div class="mt"><button class="btn" onclick="createProfile()">${pendingCode ? 'Entrar na partida' : 'Entrar na Arena'}</button></div>
+      <p class="muted center">${pendingCode ? 'Escolha seu nome de jogador e caia direto na partida.' : pendingAction ? 'Só falta seu nome de jogador — depois disso, sua partida começa direto, sem voltar ao menu.' : 'Escolha um nome de jogador para começar. Sem senha, sem cadastro chato.'}</p>
+      <input type="text" id="name" maxlength="24" placeholder="Seu nome de jogador" autocomplete="nickname" value="${esc(localStorage.getItem('arena_name') || '')}">
+      <div class="mt"><button class="btn" onclick="createProfile()">${pendingCode ? 'Entrar na partida' : pendingAction ? 'Salvar nome e jogar' : 'Entrar na Arena'}</button></div>
       <p class="muted center" style="font-size:.88rem">🛡️ Jogo gratuito e transparente, valendo pontos.</p>
     </div>`;
   document.getElementById('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') createProfile(); });
@@ -65,14 +115,17 @@ window.createProfile = async () => {
   const name = document.getElementById('name').value.trim();
   if (name.length < 2) return toast('Escolha um nome com pelo menos 2 letras.');
   try {
-    me = await api('/api/players', { method: 'POST', body: { name } });
-    localStorage.setItem('arena_me', JSON.stringify(me));
-    if (pendingCode) { const code = pendingCode; pendingCode = null; await joinRoom(code); }
+    me = await rawApi('/api/players', { method: 'POST', body: { name } });
+    saveMe();
+    if (pendingCode) { const code = pendingCode; pendingCode = null; pendingAction = null; await joinRoom(code); }
+    else if (pendingAction) { const action = pendingAction; pendingAction = null; await action(); }
     else render();
   } catch (e) { toast(e.message); }
 };
 async function refreshMe() {
-  try { const p = await api('/api/me'); me = { ...me, ...p }; localStorage.setItem('arena_me', JSON.stringify(me)); } catch {}
+  if (!me) return;
+  try { const p = await api('/api/me'); me = { ...me, ...p }; saveMe(); }
+  catch { /* sem rede agora: mantém o perfil salvo e tenta de novo depois */ }
 }
 
 // ------------------------------------------------------------------ início
@@ -112,6 +165,7 @@ window.pickGame = (g) => { selGame = g; screen = 'lobby'; render(); };
 window.joinByCode = () => {
   const code = document.getElementById('joinCode').value.trim().toUpperCase();
   if (code.length < 4) return toast('Digite o código da sala.');
+  if (!ensureProfile(() => joinRoom(code))) return;
   joinRoom(code);
 };
 
@@ -149,12 +203,14 @@ async function renderLobby() {
     ${nav('lobby')}`;
 }
 window.createRoom = async (mode) => {
+  if (!ensureProfile(() => createRoom(mode))) return;
   try {
     room = await api('/api/rooms', { method: 'POST', body: { game: selGame, league: selLeague, mode } });
     enterRoom();
   } catch (e) { toast(e.message); }
 };
 async function joinRoom(code) {
+  if (!ensureProfile(() => joinRoom(code))) return;
   try {
     room = await api(`/api/rooms/${code}/join`, { method: 'POST', body: {} });
     enterRoom();
@@ -618,6 +674,9 @@ function render() {
 }
 window.render = render;
 (async () => {
+  // Valida o perfil salvo ao abrir/recarregar. Se o servidor não reconhecer
+  // mais o token (banco resetado), api() recria o perfil com o mesmo nome.
+  if (me) await refreshMe();
   if (me && pendingCode) {
     const code = pendingCode; pendingCode = null;
     await joinRoom(code);
