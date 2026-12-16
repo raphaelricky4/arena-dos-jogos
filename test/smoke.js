@@ -58,6 +58,11 @@ async function playGame(game, host, guest, maxSteps) {
       if (steps >= 12) break; // não espera a cartela fechar no teste
       continue;
     }
+    if (view.state?.finished && view.state.draw) {
+      // Empate: nova rodada na mesma sala, sem sair da partida.
+      view = (await call('POST', `/api/rooms/${code}/rematch`, host.token, {})).data;
+      continue;
+    }
     const seat = view.state.turn;
     const mine = await call('GET', `/api/rooms/${code}`, players[seat].token);
     const moves = mine.data.state.legalMoves;
@@ -88,6 +93,45 @@ async function main() {
     const guest = (await call('POST', '/api/players', null, { name: 'Convidada' })).data;
     check('perfis criados com 100 pontos', host.points === 100 && guest.points === 100);
 
+    // Empate joga de novo sem sair da partida (jogo da velha online).
+    const dHost = (await call('POST', '/api/players', null, { name: 'EmpateA' })).data;
+    const dGuest = (await call('POST', '/api/players', null, { name: 'EmpateB' })).data;
+    const dRoom = await call('POST', '/api/rooms', dHost.token, { game: 'velha', league: 'Bronze', mode: 'online' });
+    const dCode = dRoom.data.code;
+    await call('POST', `/api/rooms/${dCode}/join`, dGuest.token, {});
+    // Sequência que empata: X O X / X O O / O X X
+    const drawSeq = [[dHost, 0], [dGuest, 1], [dHost, 2], [dGuest, 4], [dHost, 3], [dGuest, 5], [dHost, 7], [dGuest, 6], [dHost, 8]];
+    let dView;
+    for (const [p, cell] of drawSeq)
+      dView = (await call('POST', `/api/rooms/${dCode}/move`, p.token, { move: { cell } })).data;
+    check('empate: sala continua em andamento (não encerra)', dView.status === 'playing' && dView.state.draw === true);
+    check('empate: placar da sessão registra 1 empate', dView.state.session.draws === 1 && dView.state.round === 1);
+    const dMe1 = await call('GET', '/api/me', dHost.token);
+    const dMe2 = await call('GET', '/api/me', dGuest.token);
+    check('empate: +10 pontos para cada um, uma única vez', dMe1.data.points === 110 && dMe2.data.points === 110
+      && dMe1.data.draws === 1 && dMe2.data.draws === 1, `${dMe1.data.points}/${dMe2.data.points} pts`);
+    const dHist = await call('GET', '/api/history', dHost.token);
+    check('empate: registrado no histórico', dHist.data.history.length === 1 && dHist.data.history[0].result === 'empate');
+    // Botão "Jogar de novo agora": rodada 2 na mesma sala, convidado começa.
+    const rematch = await call('POST', `/api/rooms/${dCode}/rematch`, dGuest.token, {});
+    check('empate: rodada 2 começa na mesma sala, tabuleiro limpo',
+      rematch.data.code === dCode && rematch.data.status === 'playing' && rematch.data.state.round === 2
+      && rematch.data.state.board.every((v) => v === 0) && rematch.data.state.turn === 1);
+    // Rodada 2: convidado (O) vence na linha de cima.
+    const winSeq = [[dGuest, 0], [dHost, 3], [dGuest, 1], [dHost, 4], [dGuest, 2]];
+    for (const [p, cell] of winSeq)
+      dView = (await call('POST', `/api/rooms/${dCode}/move`, p.token, { move: { cell } })).data;
+    check('rodada 2: vitória encerra a sessão com placar atualizado',
+      dView.status === 'finished' && dView.state.session.wins[1] === 1 && dView.state.session.draws === 1);
+    const dMe3 = await call('GET', '/api/me', dHost.token);
+    const dMe4 = await call('GET', '/api/me', dGuest.token);
+    check('rodada 2: pontos sem duplicar o empate', dMe3.data.points === 115 && dMe4.data.points === 140,
+      `${dMe3.data.points}/${dMe4.data.points} pts`);
+    const dHist2 = await call('GET', '/api/history', dHost.token);
+    check('histórico: empate e rodada 2 registrados', dHist2.data.history.length === 2
+      && dHist2.data.history.some((h) => h.result === 'empate')
+      && dHist2.data.history.some((h) => h.result === 'derrota' && h.round === 2));
+
     const velha = await playGame('velha', host, guest, 20);
     check('velha: partida terminou', velha.view.status === 'finished');
 
@@ -115,7 +159,12 @@ async function main() {
     // Contra o computador
     const botRoom = await call('POST', '/api/rooms', host.token, { game: 'velha', league: 'Bronze', mode: 'bot' });
     let bv = botRoom.data, guard = 0;
-    while (bv.status === 'playing' && guard++ < 10) {
+    while (bv.status === 'playing' && guard++ < 40) {
+      if (bv.state?.finished && bv.state.draw) {
+        bv = (await call('POST', `/api/rooms/${bv.code}/rematch`, host.token, {})).data;
+        continue;
+      }
+      if (!bv.state.legalMoves.length) break;
       const res = await call('POST', `/api/rooms/${bv.code}/move`, host.token, { move: pick(bv.state.legalMoves) });
       bv = res.data;
     }
