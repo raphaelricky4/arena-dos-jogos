@@ -194,7 +194,7 @@ async function renderLobby() {
       <p class="muted center" style="font-size:.9rem">${selGame === 'bingo'
         ? 'Você entra numa sala de bingo aberta (até 10 jogadores) ou cria uma e aguarda a galera. A bolinha sorteia sozinha!'
         : selGame === 'ludo'
-        ? 'Você entra numa sala de ludo aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa a partida.'
+        ? 'Você entra numa sala de ludo aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa a partida. Tire 1 ou 6 para sair da base!'
         : 'Procuramos um adversário na mesma liga. Se não houver ninguém, você aguarda na sala.'}</p>
       <button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : selGame === 'ludo' ? '🔗 Criar sala de ludo e convidar a galera' : '🔗 Criar sala e convidar amigo'}</button>
       <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">${selGame === 'ludo' ? '🤖 Jogar sozinho (você + 3 computadores)' : '🤖 Jogar contra o computador'}</button></div>
@@ -339,10 +339,10 @@ function sessionLine() {
   </div>`;
 }
 const LUDO_COLORS = [
-  { name: 'Vermelho', hex: '#e11d2e', dark: '#991b1b' },
-  { name: 'Verde', hex: '#16a34a', dark: '#14532d' },
-  { name: 'Amarelo', hex: '#facc15', dark: '#a16207' },
-  { name: 'Azul', hex: '#2563eb', dark: '#1e3a8a' },
+  { name: 'Vermelho', hex: '#e11d2e', dark: '#7f1d1d', light: '#fda4af' },
+  { name: 'Verde', hex: '#16a34a', dark: '#14532d', light: '#86efac' },
+  { name: 'Amarelo', hex: '#facc15', dark: '#854d0e', light: '#fef08a' },
+  { name: 'Azul', hex: '#2563eb', dark: '#1e3a8a', light: '#93c5fd' },
 ];
 function multiPlayersHeader() {
   const s = room.state;
@@ -816,15 +816,36 @@ function ludoPawnPos(p, prog, idx) {
   const [x, y] = LUDO_TRACK[(LUDO_STARTS[p] + prog) % 52];
   return [x + .5, y + .5];
 }
-function ludoPawnSvg(p, idx, x, y, scale, movable) {
+let lastLudoAnimKey = '';
+function ludoPawnSvg(p, idx, x, y, scale, movable, anim = null) {
   const c = LUDO_COLORS[p];
+  const moveAnim = anim
+    ? `<animateTransform attributeName="transform" type="translate"
+        values="${anim.values}" keyTimes="${anim.keyTimes}" calcMode="linear"
+        dur="${anim.dur}s" begin="0s" fill="freeze"/>`
+    : '';
   return `<g class="ludo-pawn ${movable ? 'movable' : ''}" transform="translate(${x} ${y}) scale(${scale})"
-      ${movable ? `onclick="sendMove({pawn:${idx}})"` : ''}>
-    ${movable ? '<circle class="ludo-hit" r="0.52"/>' : ''}
-    <path d="M0 0.44 C-0.30 0.06 -0.32 -0.10 -0.32 -0.27 A0.32 0.32 0 1 1 0.32 -0.27 C0.32 -0.10 0.30 0.06 0 0.44 Z"
-      fill="${c.hex}" stroke="#fff" stroke-width="0.055"/>
-    <circle cy="-0.27" r="0.145" fill="#fff"/>
-    <text y="-0.205" text-anchor="middle" font-size="0.19" font-weight="900" fill="${c.dark}">${idx + 1}</text>
+      ${movable ? `onclick="sendMove({pawn:${idx}})" role="button" aria-label="Mover peão ${idx + 1} ${c.name}"` : ''}>
+    <g>${moveAnim}
+    ${movable ? `<circle class="ludo-halo" cy="-0.08" r="0.58">
+        <animate attributeName="r" values="0.52;0.66;0.52" dur="0.8s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.55;0.18;0.55" dur="0.8s" repeatCount="indefinite"/>
+      </circle><circle class="ludo-hit" cy="-0.08" r="0.66"/>` : ''}
+    <g class="ludo-pawn-body">
+      ${movable ? '<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.09;0 0" dur="0.7s" repeatCount="indefinite"/>' : ''}
+      <ellipse class="ludo-pawn-shadow" cx="0" cy="0.52" rx="0.37" ry="0.10"/>
+      <path d="M-0.37 0.43 Q0 0.59 0.37 0.43 L0.26 0.10 Q0 0.20 -0.26 0.10 Z"
+        fill="url(#ludoPawnGrad${p})" stroke="${c.dark}" stroke-width="0.05" stroke-linejoin="round"/>
+      <path d="M-0.23 0.17 C-0.19 -0.02 -0.16 -0.11 -0.13 -0.20 L0.13 -0.20 C0.16 -0.11 0.19 -0.02 0.23 0.17 Q0 0.26 -0.23 0.17 Z"
+        fill="url(#ludoPawnGrad${p})" stroke="${c.dark}" stroke-width="0.045" stroke-linejoin="round"/>
+      <ellipse cx="0" cy="-0.12" rx="0.21" ry="0.065" fill="${c.dark}" opacity="0.88"/>
+      <ellipse cx="0" cy="-0.145" rx="0.19" ry="0.045" fill="#fff" opacity="0.38"/>
+      <circle cy="-0.39" r="0.31" fill="url(#ludoPawnGrad${p})" stroke="${c.dark}" stroke-width="0.05"/>
+      <ellipse cx="-0.12" cy="-0.52" rx="0.11" ry="0.055" fill="#fff" opacity="0.62" transform="rotate(-28 -0.12 -0.52)"/>
+      <circle cy="-0.39" r="0.175" fill="#fff" stroke="${c.dark}" stroke-width="0.035"/>
+      <text y="-0.315" text-anchor="middle" font-size="0.22" font-weight="900" fill="${c.dark}">${idx + 1}</text>
+    </g>
+    </g>
   </g>`;
 }
 function ludoDiceHtml(value) {
@@ -837,6 +858,12 @@ function boardLudo(s, finished) {
   const movable = finished ? [] : s.legalMoves.filter((m) => m.pawn !== undefined).map((m) => m.pawn);
   const myTurn = !finished && s.turn === room.seat;
   let svg = '<svg class="ludo-svg" viewBox="-0.35 -0.35 15.7 15.7" role="img" aria-label="Tabuleiro de ludo">';
+  svg += `<defs>${LUDO_COLORS.map((c, p) => `
+    <radialGradient id="ludoPawnGrad${p}" cx="32%" cy="24%" r="82%">
+      <stop offset="0%" stop-color="${c.light}"/>
+      <stop offset="42%" stop-color="${c.hex}"/>
+      <stop offset="100%" stop-color="${c.dark}"/>
+    </radialGradient>`).join('')}</defs>`;
   svg += '<rect x="-0.35" y="-0.35" width="15.7" height="15.7" rx="0.35" fill="#5b6470"/>';
   svg += '<rect x="0" y="0" width="15" height="15" fill="#fff"/>';
   // Pista em cruz
@@ -881,27 +908,52 @@ function boardLudo(s, finished) {
   ];
   for (const [pts, p] of tris)
     svg += `<polygon points="${pts}" fill="${LUDO_COLORS[p].hex}" stroke="#fff" stroke-width="0.05"/>`;
-  // Peões (empilhados na mesma casa ficam lado a lado, menores)
+  // Peões grandes; empilhados na mesma casa ficam em grade, menores e legíveis.
   const placed = [];
   s.pawns.forEach((pawns, p) => pawns.forEach((prog, idx) => {
     const [x, y] = ludoPawnPos(p, prog, idx);
-    placed.push({ p, idx, prog, x, y, key: `${x.toFixed(2)},${y.toFixed(2)}` });
+    placed.push({ p, idx, prog, x, y, scale: prog === -1 ? 1 : prog === 56 ? .58 : .94,
+      key: `${x.toFixed(2)},${y.toFixed(2)}` });
   }));
   const groups = {};
   placed.forEach((pl) => { (groups[pl.key] = groups[pl.key] || []).push(pl); });
   Object.values(groups).forEach((group) => {
     if (group.length < 2 || group[0].prog === -1 || group[0].prog === 56) return;
+    const cols = Math.ceil(Math.sqrt(group.length));
+    const rows = Math.ceil(group.length / cols);
+    const gap = group.length <= 4 ? .40 : .34;
     group.forEach((pl, i) => {
-      pl.x += (i % 2 - .5) * .42;
-      pl.y += (Math.floor(i / 2) - .5) * .42;
-      pl.scale = .68;
+      pl.x += ((i % cols) - (cols - 1) / 2) * gap;
+      pl.y += (Math.floor(i / cols) - (rows - 1) / 2) * gap;
+      pl.scale = group.length === 2 ? .74 : group.length <= 4 ? .67 : group.length <= 9 ? .53 : .45;
     });
   });
+  // Anima só o último movimento, casa por casa, uma vez por jogada. A posição
+  // final já vem do servidor; a animação é apenas visual e não afeta a vez.
+  const lm = s.lastMove;
+  if (lm && lm.pawn !== undefined && lm.from !== undefined && lm.to !== undefined) {
+    const animKey = `${room.code}:${s.round || 1}:${s.moveCount || ''}:${lm.player}:${lm.pawn}:${lm.from}:${lm.to}`;
+    const target = placed.find((pl) => pl.p === lm.player && pl.idx === lm.pawn);
+    if (target && animKey !== lastLudoAnimKey) {
+      lastLudoAnimKey = animKey;
+      const points = [];
+      if (lm.from === -1) points.push(ludoPawnPos(lm.player, -1, lm.pawn));
+      else for (let prog = lm.from; prog < lm.to; prog++) points.push(ludoPawnPos(lm.player, prog, lm.pawn));
+      points.push([target.x, target.y]);
+      if (points.length > 1) {
+        const values = points.map(([x, y]) =>
+          `${((x - target.x) / target.scale).toFixed(3)} ${((y - target.y) / target.scale).toFixed(3)}`).join(';');
+        const keyTimes = points.map((_, i) => (i / (points.length - 1)).toFixed(3)).join(';');
+        target.anim = { values, keyTimes,
+          dur: lm.from === -1 ? .45 : Math.min(1.1, .2 * Math.max(1, lm.dice || points.length - 1)) };
+      }
+    }
+  }
   placed.sort((a, b) => (a.p === room.seat && movable.includes(a.idx) ? 1 : 0)
     - (b.p === room.seat && movable.includes(b.idx) ? 1 : 0));
   for (const pl of placed)
-    svg += ludoPawnSvg(pl.p, pl.idx, pl.x, pl.y, pl.scale || 1,
-      pl.p === room.seat && movable.includes(pl.idx));
+    svg += ludoPawnSvg(pl.p, pl.idx, pl.x, pl.y, pl.scale,
+      pl.p === room.seat && movable.includes(pl.idx), pl.anim);
   svg += '</svg>';
 
   const nameOf = (seat) => (room.players || []).find((pl) => pl.seat === seat)?.name || LUDO_COLORS[seat].name;
@@ -928,8 +980,9 @@ function boardLudo(s, finished) {
       ${standings.map(({ p, home }) => `<span class="${s.turn === p && !finished ? 'turn' : ''}">
         <i style="background:${LUDO_COLORS[p].hex}"></i>${esc(nameOf(p))} · 🏠 ${home}/4</span>`).join('')}
     </div>
-    <p class="center muted" style="font-size:.88rem;margin:8px 0 0">Tire <strong>6</strong> para sair da base.
-    Capture caindo na casa do adversário (★ é casa segura). Tirar 6, capturar ou chegar ao centro dá turno extra.
+    <p class="center muted" style="font-size:.88rem;margin:8px 0 0">Tire <strong>1 ou 6</strong> para sair da base
+    (só o 6 dá turno extra). Capture caindo na casa do adversário (★ é casa segura).
+    Tirar 6, capturar ou chegar ao centro dá turno extra.
     Leve os 4 peões ao centro — o último passo precisa do número exato!</p>
   </div>`;
 }
