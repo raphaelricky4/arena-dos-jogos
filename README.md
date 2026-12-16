@@ -41,7 +41,8 @@ quem abre o link cai direto na partida.
   novamente"**, que continua na mesma sessão (mesmos jogadores, jogo e liga,
   tabuleiro limpo, placar da sessão mantido). No online, os dois precisam
   aceitar: quem aperta primeiro vê "Aguardando o adversário aceitar a
-  revanche..." com contagem de **60 segundos**; se o outro sair ou o prazo
+  revanche..." com contagem de **60 segundos** (no bingo e no ludo, quem
+  decide é o anfitrião e os demais pedem revanche e aguardam); se o outro sair ou o prazo
   acabar, a sessão encerra com mensagem clara e opções de procurar outro
   adversário ou voltar ao menu — ninguém fica preso na sala. Contra o
   computador, ele já aceita e a nova rodada começa na hora. Pontos e
@@ -62,10 +63,31 @@ quem abre o link cai direto na partida.
   No fim da rodada as pedras que sobraram são reveladas com a contagem.
 - **Xadrez:** regras completas (roque, en passant, promoção, xeque-mate,
   afogamento).
-- **Ludo:** 2 jogadores, sair da base com 6, captura, casas seguras (★),
-  corredor final e centro com número exato. Três 6 seguidos perde a vez.
-- **Bingo com vários jogadores:** sala para **até 10 jogadores** (os outros
-  jogos continuam de 2). O anfitrião cria a sala, convida pelo link/código
+- **Ludo clássico com até 4 jogadores:** tabuleiro quadrado no modelo
+  clássico — bases nos cantos (vermelho, verde, amarelo e azul, cada uma
+  com estrela e as 4 vagas dos peões), pista em cruz com casas coloridas
+  de saída, setas de entrada, casas seguras (★), corredor final de cada
+  cor e centro dividido em 4 triângulos coloridos; peões em formato de
+  pino e dado branco grande com pontinhos. O anfitrião cria a sala,
+  convida pelo link/código (ou o pessoal entra pelas salas abertas, que
+  mostram quantos já estão dentro, ex.: 3/4, ou pelo jogo rápido) e
+  aperta **"Começar o ludo"** com pelo menos 2 jogadores; na sala de
+  espera aparece a cor de cada um. Se forem menos de 4, o anfitrião pode
+  marcar **"Completar a mesa até 4 com o computador"**. Jogar sozinho no
+  lobby monta a mesa com você + 3 computadores. Regras: sair da base só
+  com 6, dado rolado no servidor, peões que podem andar brilham e são
+  tocáveis, captura volta todos os adversários da casa para a base
+  (casa ★ é segura), corredor final da própria cor e centro só com
+  número exato; turno extra ao tirar 6, capturar ou levar um peão ao
+  centro; três 6 seguidos perde a vez. Vence quem levar os 4 peões ao
+  centro; a tela mostra de quem é a vez, o placar (peões no centro) e a
+  ordem de chegada. No fim, **"Jogar novamente" continua na mesma
+  sala** com os mesmos jogadores (quem decide é o anfitrião, como no
+  bingo), pontos uma única vez por partida e histórico para todos.
+  Quem sair no meio sai da sala e o jogo continua; se o anfitrião sair,
+  o próximo jogador assume.
+- **Bingo com vários jogadores:** sala para **até 10 jogadores** (ludo até 4;
+  os demais jogos continuam de 2). O anfitrião cria a sala, convida pelo link/código
   (ou o pessoal entra pelas salas abertas, que mostram quantos já estão
   dentro, ex.: 3/10, ou pelo jogo rápido) e aperta **"Começar o bingo"**
   com pelo menos 2 jogadores; contra o computador dá para jogar sozinho.

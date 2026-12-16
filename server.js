@@ -16,7 +16,11 @@ const ROOM_TTL_MS = 15 * 60 * 1000; // sala aguardando expira em 15 min
 const ABANDON_MS = 90 * 1000;       // sem sinal por 90s = abandono
 const REMATCH_DELAY_MS = 4000;      // empate: nova rodada automática após 4s
 const REMATCH_ACCEPT_MS = Number(process.env.REMATCH_ACCEPT_MS) || 60 * 1000; // vitória: prazo p/ os dois aceitarem a revanche
-const BINGO_MAX_PLAYERS = 10;       // bingo é o jogo de vários jogadores na mesma sala
+const BINGO_MAX_PLAYERS = 10;       // bingo: vários jogadores na mesma sala
+const LUDO_MAX_PLAYERS = 4;         // ludo clássico: até 4 jogadores
+const maxPlayersFor = (game) => game === 'bingo' ? BINGO_MAX_PLAYERS : game === 'ludo' ? LUDO_MAX_PLAYERS : 2;
+const isMulti = (game) => game === 'bingo' || game === 'ludo'; // sala de espera + anfitrião começa/decide revanche
+const isBotId = (id) => !!id && String(id).startsWith('BOT');
 const BINGO_DRAW_MS = Number(process.env.BINGO_DRAW_MS) || 3000; // bolinha sorteia sozinha a cada 3s
 
 const db = new DatabaseSync(DB_PATH);
@@ -94,7 +98,7 @@ function saveRoom(room) {
 }
 function playerName(id) {
   if (!id) return null;
-  if (id === 'BOT') return 'Computador';
+  if (isBotId(id)) return id === 'BOT' ? 'Computador' : `Computador ${String(id).slice(3)}`;
   const p = db.prepare('SELECT name FROM players WHERE id = ?').get(id);
   return p ? p.name : 'Jogador';
 }
@@ -132,7 +136,7 @@ function awardPoints(room, state) {
   const winPts = engine.LEAGUES[room.league] || 30;
   const seats = state.playerIds || [room.host_id, room.guest_id];
   seats.forEach((id, seat) => {
-    if (!id || id === 'BOT') return;
+    if (!id || isBotId(id)) return;
     if (state.active && state.active[seat] === false) return; // saiu no meio: sem pontos da rodada
     let pts = 5; // participação
     let col = 'losses';
@@ -151,7 +155,7 @@ function sessionOf(state) {
   return ses;
 }
 function newRoundState(room, round, session, lastResult, playerIds) {
-  const ids = playerIds || (room.game === 'bingo' ? roomPlayers(room).map((r) => r.player_id) : null);
+  const ids = playerIds || (isMulti(room.game) ? roomPlayers(room).map((r) => r.player_id) : null);
   const state = engine.createGame(room.game, ids ? ids.length : undefined);
   if (ids) state.playerIds = ids;
   if (room.game === 'bingo') {
@@ -162,7 +166,8 @@ function newRoundState(room, round, session, lastResult, playerIds) {
   state.session = session || { wins: Array(ids ? ids.length : 2).fill(0), draws: 0 };
   state.lastResult = lastResult || null;
   // Quem começa alterna a cada rodada (xadrez: brancas sempre começam; bingo não tem vez).
-  if (room.game !== 'xadrez' && room.game !== 'bingo') state.turn = (round - 1) % 2;
+  if (room.game === 'ludo') state.turn = (round - 1) % state.pawns.length;
+  else if (room.game !== 'xadrez' && room.game !== 'bingo') state.turn = (round - 1) % 2;
   if (lastResult?.draw)
     state.message = `Empate na rodada ${lastResult.round}! Rodada ${round} começou — joguem de novo.`;
   else if (lastResult)
@@ -187,9 +192,9 @@ function finishRound(room, state, endStatus = 'finished', offerRematch = true) {
     .run(room.code, room.game, room.league, state.round, room.host_id, room.guest_id, room.winner_id, now());
   const seatIds = state.playerIds || [room.host_id, room.guest_id];
   seatIds.forEach((id, seat) => {
-    if (!id || id === 'BOT') return;
+    if (!id || isBotId(id)) return;
     if (state.active && state.active[seat] === false) return;
-    const opponent = room.game === 'bingo'
+    const opponent = isMulti(room.game)
       ? (seatIds.length > 2 ? `${seatIds.length - 1} jogadores` : playerName(seatIds[1 - seat]))
       : playerName(seatIds[1 - seat]);
     db.prepare(`INSERT OR IGNORE INTO round_results
@@ -201,9 +206,9 @@ function finishRound(room, state, endStatus = 'finished', offerRematch = true) {
     room.status = 'playing';
   } else if (offerRematch) {
     state.rematch = {
-      // Bingo: quem decide a revanche é o anfitrião (regra simples p/ vários
-      // jogadores). Nos demais, os dois aceitam (bot já aceita).
-      accepts: seatIds.map((id, seat) => room.mode === 'bot' && seat === 1),
+      // Bingo/ludo: quem decide a revanche é o anfitrião (regra simples p/
+      // vários jogadores). Nos demais, os dois aceitam (bot já aceita).
+      accepts: seatIds.map((id, seat) => isBotId(id) || (room.mode === 'bot' && seat === 1)),
       hostAccepted: false,
       deadline: now() + REMATCH_ACCEPT_MS,
       expired: false,
@@ -222,7 +227,7 @@ function expireRematch(room) {
   if (room.status !== 'playing' || !room.state) return false;
   const state = JSON.parse(room.state);
   if (!state.finished || state.draw || !state.rematch || state.rematch.expired) return false;
-  if (room.game === 'bingo' ? state.rematch.hostAccepted
+  if (isMulti(room.game) ? state.rematch.hostAccepted
       : (state.rematch.accepts[0] && state.rematch.accepts[1])) return false;
   if (now() < state.rematch.deadline) return false;
   state.rematch.expired = true;
@@ -244,15 +249,19 @@ function advanceRematch(room, force = false) {
   } else {
     const r = state.rematch;
     if (!r || r.expired || r.declinedBy !== null) return false;
-    if (room.game === 'bingo' ? !r.hostAccepted : !(r.accepts[0] && r.accepts[1])) return false;
+    if (isMulti(room.game) ? !r.hostAccepted : !(r.accepts[0] && r.accepts[1])) return false;
   }
-  if (room.game === 'bingo' && bingoActiveCount(state) < 2) {
+  if (isMulti(room.game) && bingoActiveCount(state) < 2) {
     room.status = 'finished'; saveRoom(room); return false;
   }
   const round = (state.round || 1) + 1;
   const next = newRoundState(room, round, sessionOf(state),
     { draw: !!state.draw, winner: state.winner, round: state.round || 1 }, state.playerIds);
-  if (state.active) next.active = state.active.slice(); // quem saiu continua fora
+  if (state.active) {
+    next.active = state.active.slice(); // quem saiu continua fora
+    if (room.game === 'ludo')
+      while (next.active[next.turn] === false) next.turn = engine.ludo.nextActive(next, next.turn);
+  }
   room.state = JSON.stringify(next);
   room.points_awarded = 0;
   room.winner_id = null;
@@ -262,15 +271,18 @@ function advanceRematch(room, force = false) {
   return true;
 }
 function runBot(room) {
-  if (room.mode !== 'bot' || room.status !== 'playing') return;
+  if (room.status !== 'playing' || !room.state) return;
   const state = JSON.parse(room.state);
-  if (state.finished) return; // rodada empatada aguardando a próxima
+  if (state.finished) return; // rodada encerrada aguardando revanche
   if (room.game === 'bingo') return; // sorteio automático + grito do bot: tickBingo
+  const ids = state.playerIds || [room.host_id, room.guest_id];
+  const isBotSeat = (seat) => isBotId(ids[seat]) || (room.mode === 'bot' && seat === 1);
+  if (!ids.some((_, seat) => isBotSeat(seat))) return;
   let guard = 0;
-  while (engine.botShouldAct(room.game, state, 1) && guard++ < 40) {
-    const mv = engine.botMove(room.game, state, 1);
+  while (!state.finished && isBotSeat(state.turn) && guard++ < 300) {
+    const mv = engine.botMove(room.game, state, state.turn);
     if (!mv) break;
-    const err = engine.applyMove(room.game, state, 1, mv);
+    const err = engine.applyMove(room.game, state, state.turn, mv);
     if (err) break;
   }
   room.state = JSON.stringify(state);
@@ -286,8 +298,9 @@ function tickBingo(room) {
   if (now() < state.nextDrawAt) return;
   engine.bingo.drawBall(state);
   // Contra o computador, ele grita BINGO quando fecha (quase sempre na hora).
-  if (room.mode === 'bot' && !state.finished && engine.bingo.hasLine(state, 1) && Math.random() < 0.85)
-    engine.applyMove('bingo', state, 1, { action: 'claim', kind: 'line' });
+  const botSeat = (state.playerIds || []).findIndex((id) => isBotId(id));
+  if (botSeat >= 0 && !state.finished && engine.bingo.hasLine(state, botSeat) && Math.random() < 0.85)
+    engine.applyMove('bingo', state, botSeat, { action: 'claim', kind: 'line' });
   room.state = JSON.stringify(state);
   if (state.finished) finishRound(room, state);
   saveRoom(room);
@@ -303,7 +316,10 @@ function roomView(room, playerId) {
   const seat = seatOf(room, playerId);
   const state = room.state ? JSON.parse(room.state) : null;
   const players = roomPlayers(room).map((r) => ({
-    seat: r.seat, name: playerName(r.player_id),
+    seat: r.seat, name: playerName(r.player_id), isBot: isBotId(r.player_id),
+    color: room.game === 'ludo' ? engine.ludo.COLORS[r.seat] : null,
+    pawnsHome: state && room.game === 'ludo' && state.pawns?.[r.seat]
+      ? state.pawns[r.seat].filter((x) => x === 56).length : null,
     isHost: r.player_id === room.host_id, isMe: r.player_id === playerId,
     left: !!r.left || (state?.active ? state.active[r.seat] === false : false),
     markedCount: state && room.game === 'bingo' && state.cards?.[r.seat]
@@ -315,7 +331,7 @@ function roomView(room, playerId) {
     status: room.status, seat, isHost: room.host_id === playerId,
     hostName: playerName(room.host_id), guestName: playerName(room.guest_id),
     players, playerCount: players.filter((pl) => !pl.left).length,
-    maxPlayers: room.game === 'bingo' ? BINGO_MAX_PLAYERS : 2,
+    maxPlayers: maxPlayersFor(room.game),
     winPoints: engine.LEAGUES[room.league] || 30,
     expiresAt: room.created_at + ROOM_TTL_MS,
     state: state && seat >= 0 ? engine.viewFor(room.game, state, seat) : null,
@@ -387,10 +403,10 @@ async function api(req, res, pathname) {
   if (pathname === '/api/rooms' && req.method === 'GET') {
     const rows = db.prepare("SELECT code,game,league,host_id,created_at FROM rooms WHERE status='waiting' AND mode='online' ORDER BY created_at DESC LIMIT 30").all();
     return send(res, 200, { rooms: rows.map((r) => {
-      const count = r.game === 'bingo'
+      const count = isMulti(r.game)
         ? db.prepare('SELECT COUNT(*) AS n FROM room_players WHERE room_code=? AND left=0').get(r.code).n : 1;
       return { code: r.code, game: r.game, league: r.league, hostName: playerName(r.host_id),
-        playerCount: count, maxPlayers: r.game === 'bingo' ? BINGO_MAX_PLAYERS : 2 };
+        playerCount: count, maxPlayers: maxPlayersFor(r.game) };
     }) });
   }
   if (pathname === '/api/rooms' && req.method === 'POST') {
@@ -399,11 +415,11 @@ async function api(req, res, pathname) {
     if (!engine.LEAGUES[league]) return send(res, 400, { error: 'Liga inválida.' });
     if (!['online', 'bot', 'quick'].includes(mode)) return send(res, 400, { error: 'Modo inválido.' });
 
-    if (mode === 'quick' && game === 'bingo') {
-      // Jogo rápido de bingo: entra numa sala aberta que ainda não começou.
-      const waiting = db.prepare(`SELECT * FROM rooms WHERE status='waiting' AND mode='online' AND game='bingo' AND league=? ORDER BY created_at ASC`).all(league)
+    if (mode === 'quick' && isMulti(game)) {
+      // Jogo rápido de bingo/ludo: entra numa sala aberta que ainda não começou.
+      const waiting = db.prepare(`SELECT * FROM rooms WHERE status='waiting' AND mode='online' AND game=? AND league=? ORDER BY created_at ASC`).all(game, league)
         .find((r) => seatOf(r, me.id) < 0
-          && db.prepare('SELECT COUNT(*) AS n FROM room_players WHERE room_code=? AND left=0').get(r.code).n < BINGO_MAX_PLAYERS);
+          && db.prepare('SELECT COUNT(*) AS n FROM room_players WHERE room_code=? AND left=0').get(r.code).n < maxPlayersFor(game));
       if (waiting) {
         addRoomPlayer(waiting, me.id);
         if (!waiting.guest_id) waiting.guest_id = me.id;
@@ -428,7 +444,9 @@ async function api(req, res, pathname) {
       status: mode === 'bot' ? 'playing' : 'waiting',
       host_id: me.id, guest_id: mode === 'bot' ? 'BOT' : null,
       state: mode === 'bot' ? JSON.stringify(newRoundState({ game, code }, 1, null, null,
-        game === 'bingo' ? [me.id, 'BOT'] : null)) : null,
+        game === 'bingo' ? [me.id, 'BOT']
+        : game === 'ludo' ? [me.id, 'BOT', 'BOT2', 'BOT3'] // você + 3 computadores
+        : null)) : null,
       winner_id: null, points_awarded: 0,
       created_at: now(), updated_at: now(), host_seen: now(), guest_seen: mode === 'bot' ? now() : null,
     };
@@ -436,9 +454,10 @@ async function api(req, res, pathname) {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(room.code, room.game, room.league, room.mode, room.status, room.host_id, room.guest_id, room.state,
         room.winner_id, room.points_awarded, room.created_at, room.updated_at, room.host_seen, room.guest_seen);
-    if (game === 'bingo') {
+    if (isMulti(game)) {
       addRoomPlayer(room, me.id);
-      if (mode === 'bot') addRoomPlayer(room, 'BOT');
+      if (mode === 'bot' && game === 'bingo') addRoomPlayer(room, 'BOT');
+      if (mode === 'bot' && game === 'ludo') ['BOT', 'BOT2', 'BOT3'].forEach((id) => addRoomPlayer(room, id));
     }
     return send(res, 201, roomView(room, me.id));
   }
@@ -459,12 +478,12 @@ async function api(req, res, pathname) {
     if (action === 'join' && req.method === 'POST') {
       if (seat >= 0) { expireRematch(room); advanceRematch(room); tickBingo(room); return send(res, 200, roomView(room, me.id)); } // reconexão
       if (room.status === 'expired') return send(res, 410, { error: 'Este convite expirou. Peça uma sala nova.' });
-      if (room.game === 'bingo') {
+      if (isMulti(room.game)) {
         if (room.status !== 'waiting')
-          return send(res, 409, { error: 'Este bingo já começou. Peça uma sala nova ou entre numa sala aberta.' });
+          return send(res, 409, { error: `Este ${room.game === 'ludo' ? 'ludo' : 'bingo'} já começou. Peça uma sala nova ou entre numa sala aberta.` });
         const count = roomPlayers(room).filter((r) => !r.left).length;
-        if (count >= BINGO_MAX_PLAYERS)
-          return send(res, 409, { error: `Sala de bingo cheia (${BINGO_MAX_PLAYERS}/${BINGO_MAX_PLAYERS}).` });
+        if (count >= maxPlayersFor(room.game))
+          return send(res, 409, { error: `Sala cheia (${maxPlayersFor(room.game)}/${maxPlayersFor(room.game)}).` });
         addRoomPlayer(room, me.id);
         if (!room.guest_id) room.guest_id = me.id;
         room.created_at = now(); // entrada nova renova o prazo da sala
@@ -479,20 +498,36 @@ async function api(req, res, pathname) {
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'start' && req.method === 'POST') {
-      if (room.game !== 'bingo') return send(res, 400, { error: 'Só o bingo precisa do anfitrião começar.' });
+      const label = room.game === 'ludo' ? 'ludo' : 'bingo';
+      if (!isMulti(room.game)) return send(res, 400, { error: 'Só bingo e ludo precisam do anfitrião começar.' });
       if (seat < 0) return send(res, 403, { error: 'Você não está nesta sala.' });
-      if (room.host_id !== me.id) return send(res, 403, { error: 'Só o anfitrião pode começar o bingo.' });
-      if (room.status !== 'waiting') return send(res, 409, { error: 'Este bingo já começou.' });
+      if (room.host_id !== me.id) return send(res, 403, { error: `Só o anfitrião pode começar o ${label}.` });
+      if (room.status !== 'waiting') return send(res, 409, { error: `Este ${label} já começou.` });
       const ids = roomPlayers(room).filter((r) => !r.left).map((r) => r.player_id);
-      if (ids.length < 2) return send(res, 400, { error: 'Chame pelo menos mais 1 jogador para começar o bingo.' });
+      if (ids.length < 2 && !(room.game === 'ludo' && body.fillBots))
+        return send(res, 400, { error: `Chame pelo menos mais 1 jogador para começar o ${label}.` });
+      // Ludo: anfitrião pode completar a mesa até 4 com o computador.
+      if (room.game === 'ludo' && body.fillBots) {
+        let botNo = 1;
+        while (ids.length < LUDO_MAX_PLAYERS) {
+          const botId = botNo === 1 ? 'BOT' : `BOT${botNo}`;
+          botNo++;
+          if (!ids.includes(botId)) ids.push(botId);
+        }
+      }
+      ids.forEach((id) => addRoomPlayer(room, id));
       ids.forEach((id, i) => db.prepare('UPDATE room_players SET seat=? WHERE room_code=? AND player_id=?')
         .run(i + 100, room.code, id));
       ids.forEach((id, i) => db.prepare('UPDATE room_players SET seat=? WHERE room_code=? AND player_id=?')
         .run(i, room.code, id));
       room.status = 'playing';
-      room.state = JSON.stringify(newRoundState(room, 1, null, null, ids));
-      room.state = JSON.stringify({ ...JSON.parse(room.state),
-        message: `Bingo começou com ${ids.length} jogadores! A bolinha sorteia sozinha.` });
+      const started = newRoundState(room, 1, null, null, ids);
+      started.message = room.game === 'ludo'
+        ? `Ludo começou com ${ids.length} jogadores! ${playerName(ids[0])} (vermelho) rola o dado.`
+        : `Bingo começou com ${ids.length} jogadores! A bolinha sorteia sozinha.`;
+      room.state = JSON.stringify(started);
+      saveRoom(room);
+      runBot(room);
       saveRoom(room);
       return send(res, 200, roomView(room, me.id));
     }
@@ -513,7 +548,7 @@ async function api(req, res, pathname) {
       }
       if (!state.rematch || state.rematch.expired || state.rematch.declinedBy !== null)
         return send(res, 200, roomView(room, me.id));
-      if (room.game === 'bingo') {
+      if (isMulti(room.game)) {
         // Regra simples p/ vários jogadores: o anfitrião aperta
         // "Jogar novamente" e a nova rodada começa na mesma sala.
         state.rematch.accepts[seat] = true;
@@ -572,7 +607,7 @@ async function api(req, res, pathname) {
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'resign' && req.method === 'POST') {
-      if (room.game === 'bingo' && room.mode === 'online') {
+      if (isMulti(room.game) && room.mode === 'online') {
         if (room.status === 'waiting') {
           if (room.host_id === me.id) {
             room.status = 'finished'; saveRoom(room); // anfitrião cancelou a sala
@@ -595,21 +630,44 @@ async function api(req, res, pathname) {
           finishRound(room, st, 'finished', false); saveRoom(room);
           return send(res, 200, roomView(room, me.id));
         }
-        if (room.host_id === me.id && remaining.length)
-          room.host_id = remaining[0].id; // próximo jogador vira anfitrião
+        if (room.host_id === me.id) {
+          const nextHost = remaining.find((x) => !isBotId(x.id));
+          if (nextHost) room.host_id = nextHost.id; // próximo jogador vira anfitrião
+        }
         if (st.finished && remaining.length < 2) {
           delete st.rematchAt;
           if (st.rematch) st.rematch.declinedBy = seat;
           room.status = 'finished';
         }
-        st.message = `${playerName(me.id)} saiu do bingo.`;
+        // Ludo: se era a vez de quem saiu, passa para o próximo jogador ativo.
+        if (room.game === 'ludo' && !st.finished && st.turn === seat) {
+          st.turn = engine.ludo.nextActive(st, seat);
+          st.dice = null; st.phase = 'roll'; st.sixes = 0;
+        }
+        st.message = `${playerName(me.id)} saiu do ${room.game === 'ludo' ? 'ludo' : 'bingo'}.`;
         room.state = JSON.stringify(st);
+        saveRoom(room);
+        runBot(room); // se a vez caiu num computador, ele joga
         saveRoom(room);
         return send(res, 200, roomView(room, me.id));
       }
       if (room.status !== 'playing')
         return send(res, 200, roomView(room, me.id)); // sessão já encerrada: só mostra o resultado
       const state = JSON.parse(room.state);
+      if (room.game === 'ludo' && room.mode === 'bot' && !state.finished) {
+        // Desistiu contra os computadores: vence o computador mais adiantado
+        // e a revanche continua na mesma sala com todo mundo de volta.
+        const bots = state.pawns.map((pawns, i) => i).filter((i) => i !== seat);
+        state.winner = bots.sort((a, b) =>
+          state.pawns[b].reduce((x, y) => x + Math.max(0, y), 0)
+          - state.pawns[a].reduce((x, y) => x + Math.max(0, y), 0))[0];
+        state.finished = true; state.draw = false;
+        state.finishOrder = [state.winner, ...state.pawns.map((_, i) => i).filter((i) => i !== state.winner)];
+        state.message = 'Você desistiu. Vitória do computador.';
+        room.state = JSON.stringify(state);
+        finishRound(room, state); saveRoom(room);
+        return send(res, 200, roomView(room, me.id));
+      }
       if (state.finished) {
         // Saiu entre rodadas (empate ou aguardando revanche): encerra a
         // sessão sem pontos extras — a rodada já foi registrada.
@@ -626,7 +684,7 @@ async function api(req, res, pathname) {
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'claim-abandon' && req.method === 'POST') {
-      if (room.game === 'bingo') return send(res, 400, { error: 'No bingo com vários jogadores não há vitória por abandono: quem sair, sai da sala e o jogo continua.' });
+      if (isMulti(room.game)) return send(res, 400, { error: 'Com vários jogadores não há vitória por abandono: quem sair, sai da sala e o jogo continua.' });
       if (room.mode === 'bot') return send(res, 400, { error: 'Contra o computador não há abandono.' });
       const oppSeen = seat === 0 ? room.guest_seen : room.host_seen;
       if (now() - (oppSeen || 0) < ABANDON_MS)
