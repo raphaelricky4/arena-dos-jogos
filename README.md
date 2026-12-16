@@ -114,7 +114,10 @@ não há garantia de gratuidade permanente):
    guardar perfis e pontos de verdade, adicione um **Persistent Disk** no
    Render (plano pago) montado em `/data` e crie a variável de ambiente
    `DB_PATH=/data/arena.db`. Sem isso, o site funciona, mas os perfis podem
-   resetar de tempos em tempos.
+   resetar de tempos em tempos. Quando isso acontece, o app reconhece o token
+   inválido e **restaura o perfil automaticamente com o mesmo nome** ao apertar
+   para jogar (pontos/histórico antigos se perdem no reset; só o disco
+   persistente evita isso).
 
 ### Variáveis de ambiente
 

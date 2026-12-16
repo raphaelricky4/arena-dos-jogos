@@ -256,7 +256,7 @@ async function api(req, res, pathname) {
   }
 
   const me = getPlayer(req);
-  if (!me) return send(res, 401, { error: 'Crie seu perfil de jogador primeiro.' });
+  if (!me) return send(res, 401, { error: 'Sua sessão expirou. Vamos restaurar seu perfil.', code: 'invalid_token' });
 
   if (pathname === '/api/me') {
     const p = db.prepare('SELECT id,name,points,wins,losses,draws FROM players WHERE id=?').get(me.id);
