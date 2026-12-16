@@ -25,6 +25,7 @@ async function call(method, url, token, body) {
   return { status: res.status, data };
 }
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const engine = require('../lib/engine');
 
 async function playGame(game, host, guest, maxSteps) {
   const created = await call('POST', '/api/rooms', host.token, { game, league: 'Bronze', mode: 'online' });
@@ -272,7 +273,201 @@ async function main() {
       domAgain.data.code === dv.code && domAgain.data.state.round === dv.state.round + 1
       && !domAgain.data.state.finished && domAgain.data.state.chain.length <= 1);
     await playGame('xadrez', host, guest, 120);
-    await playGame('ludo', host, guest, 1500);
+
+    // ---- Ludo clássico: até 4 jogadores, captura, turno extra, revanche ----
+    // Motor: captura de vários adversários, casa segura, três 6 e centro exato.
+    const ls = engine.createGame('ludo', 4);
+    check('ludo motor: 4 jogadores, 4 peões cada, cores na ordem clássica',
+      ls.pawns.length === 4 && ls.pawns.every((pawns) => pawns.length === 4)
+      && JSON.stringify(engine.ludo.COLORS) === JSON.stringify(['vermelho', 'verde', 'amarelo', 'azul'])
+      && JSON.stringify(engine.ludo.STARTS) === JSON.stringify([0, 13, 26, 39]));
+    ls.pawns[0][0] = 0; ls.pawns[1][0] = 42; ls.pawns[2][0] = 29; // todos na casa absoluta 3
+    ls.phase = 'move'; ls.dice = 3;
+    engine.applyMove('ludo', ls, 0, { pawn: 0 });
+    check('ludo motor: captura volta todos os adversários da casa e dá turno extra',
+      ls.pawns[1][0] === -1 && ls.pawns[2][0] === -1 && ls.turn === 0 && ls.lastMove.captured === 2);
+    ls.pawns[0][0] = 5; ls.pawns[1][0] = 47; // casa absoluta 8 = segura (★)
+    ls.phase = 'move'; ls.dice = 3;
+    engine.applyMove('ludo', ls, 0, { pawn: 0 });
+    check('ludo motor: casa segura (★) não captura', ls.pawns[1][0] === 47 && ls.turn === 1);
+    const ls6 = engine.createGame('ludo', 4);
+    const realRandom = Math.random;
+    Math.random = () => 0.99; // dado sempre 6
+    engine.applyMove('ludo', ls6, 0, { action: 'roll' });
+    engine.applyMove('ludo', ls6, 0, { pawn: 0 }); // sai da base, turno extra
+    const afterSix = ls6.turn === 0 && ls6.pawns[0][0] === 0;
+    engine.applyMove('ludo', ls6, 0, { action: 'roll' });
+    engine.applyMove('ludo', ls6, 0, { pawn: 0 });
+    engine.applyMove('ludo', ls6, 0, { action: 'roll' }); // terceiro 6 seguido
+    Math.random = realRandom;
+    check('ludo motor: 6 sai da base com turno extra; três 6 seguidos perde a vez',
+      afterSix && ls6.turn === 1 && ls6.dice === null);
+    const lsWin = engine.createGame('ludo', 4);
+    lsWin.pawns[2] = [56, 56, 56, 55]; lsWin.turn = 2; lsWin.phase = 'move'; lsWin.dice = 2;
+    const exactBlocked = engine.legalMoves('ludo', lsWin, 2).length === 0;
+    lsWin.dice = 1;
+    engine.applyMove('ludo', lsWin, 2, { pawn: 3 });
+    check('ludo motor: centro só com número exato e vitória com ordem de chegada',
+      exactBlocked && lsWin.finished && lsWin.winner === 2 && lsWin.finishOrder.length === 4
+      && lsWin.finishOrder[0] === 2);
+
+    // Sala online com 4 jogadores entrando por código.
+    const lp = [];
+    for (const name of ['LudoAna', 'LudoBia', 'LudoCaio', 'LudoDuda'])
+      lp.push((await call('POST', '/api/players', null, { name })).data);
+    const lRoom = await call('POST', '/api/rooms', lp[0].token, { game: 'ludo', league: 'Bronze', mode: 'online' });
+    const lCode = lRoom.data.code;
+    check('ludo 4 jogadores: sala criada aguardando, 1/4, anfitrião vermelho',
+      lRoom.data.status === 'waiting' && lRoom.data.playerCount === 1 && lRoom.data.maxPlayers === 4
+      && lRoom.data.players[0].color === 'vermelho');
+    for (let i = 1; i < 4; i++)
+      await call('POST', `/api/rooms/${lCode}/join`, lp[i].token, {});
+    const lWait = await call('GET', `/api/rooms/${lCode}`, lp[0].token);
+    check('ludo 4 jogadores: sala de espera cheia com as 4 cores',
+      lWait.data.status === 'waiting' && lWait.data.playerCount === 4
+      && JSON.stringify(lWait.data.players.map((pl) => pl.color))
+        === JSON.stringify(['vermelho', 'verde', 'amarelo', 'azul']));
+    const lFifth = (await call('POST', '/api/players', null, { name: 'LudoQuinto' })).data;
+    const lFull = await call('POST', `/api/rooms/${lCode}/join`, lFifth.token, {});
+    check('ludo 4 jogadores: quinto jogador é recusado (sala cheia)', lFull.status === 409);
+    const lOpen = await call('GET', '/api/rooms', lp[0].token);
+    const lOpenRoom = lOpen.data.rooms.find((r) => r.code === lCode);
+    check('ludo 4 jogadores: salas abertas mostram 4/4', !!lOpenRoom
+      && lOpenRoom.playerCount === 4 && lOpenRoom.maxPlayers === 4);
+    const lStartGuest = await call('POST', `/api/rooms/${lCode}/start`, lp[1].token, {});
+    check('ludo 4 jogadores: só o anfitrião começa', lStartGuest.status === 403);
+    const lStart = await call('POST', `/api/rooms/${lCode}/start`, lp[0].token, {});
+    check('ludo 4 jogadores: anfitrião começou, vermelho rola primeiro',
+      lStart.data.status === 'playing' && lStart.data.playerCount === 4
+      && lStart.data.state.turn === 0 && lStart.data.state.pawns.length === 4);
+    const lLate = await call('POST', `/api/rooms/${lCode}/join`, lFifth.token, {});
+    check('ludo 4 jogadores: entrar depois que começou é recusado', lLate.status === 409);
+
+    // Partida completa entre os 4 (estratégia: capturar > sair > avançar).
+    const lStarts = [0, 13, 26, 39], lSafe = [0, 8, 13, 21, 26, 34, 39, 47];
+    let lView = lStart.data, lSteps = 0, sawCapture = false, sawExtra = false;
+    while (!lView.state.finished && lSteps++ < 6000) {
+      const seat = lView.state.turn;
+      const mine = (await call('GET', `/api/rooms/${lCode}`, lp[seat].token)).data;
+      const moves = mine.state.legalMoves;
+      if (!moves.length) break;
+      let move = moves[0];
+      if (moves[0].pawn !== undefined) {
+        let best = -Infinity;
+        for (const m of moves) {
+          const prog = mine.state.pawns[seat][m.pawn];
+          const dest = prog === -1 ? 0 : prog + mine.state.dice;
+          let score = dest;
+          if (prog === -1) score += 20;
+          if (dest <= 50) {
+            const abs = (lStarts[seat] + dest) % 52;
+            if (!lSafe.includes(abs))
+              mine.state.pawns.forEach((pawns, q) => {
+                if (q !== seat) score += pawns.filter((x) => x >= 0 && x <= 50
+                  && (lStarts[q] + x) % 52 === abs).length * 40;
+              });
+          }
+          if (score > best) { best = score; move = m; }
+        }
+      }
+      const res = await call('POST', `/api/rooms/${lCode}/move`, lp[seat].token, { move });
+      if (res.status !== 200) { check('ludo 4 jogadores: jogada legal aceita', false, res.data.error); break; }
+      lView = res.data;
+      if (lView.state.lastMove?.captured) sawCapture = true;
+      if (move.pawn !== undefined && !lView.state.finished && lView.state.turn === seat) sawExtra = true;
+    }
+    check('ludo 4 jogadores: partida completa terminou com vencedor e ordem de chegada',
+      lView.state.finished && lView.state.winner !== null && lView.state.finishOrder?.length === 4,
+      `vencedor: ${lView.winnerName} em ${lSteps} passos`);
+    check('ludo 4 jogadores: houve turno extra na partida (captura conferida no motor)', sawExtra, `capturas na partida: ${sawCapture}`);
+    const lPoints = [];
+    for (const pl of lp) lPoints.push((await call('GET', '/api/me', pl.token)).data.points);
+    const lExpected = lp.map((_, seat) => seat === lView.state.winner ? 130 : 105);
+    check('ludo 4 jogadores: pontos uma única vez (vitória 30, participação 5)',
+      JSON.stringify(lPoints) === JSON.stringify(lExpected), lPoints.join('/'));
+    const lHist = await call('GET', '/api/history', lp[lView.state.winner].token);
+    check('ludo 4 jogadores: histórico do vencedor registra a partida',
+      lHist.data.history.length === 1 && lHist.data.history[0].result === 'vitória'
+      && lHist.data.history[0].opponent === '3 jogadores');
+    // Revanche: convidado pede, anfitrião decide, rodada 2 na mesma sala.
+    const lWant = await call('POST', `/api/rooms/${lCode}/rematch`, lp[1].token, {});
+    check('ludo revanche: convidado pede e aguarda o anfitrião',
+      lWant.data.state.round === 1 && lWant.data.state.finished);
+    const lAgain = await call('POST', `/api/rooms/${lCode}/rematch`, lp[0].token, {});
+    check('ludo revanche: anfitrião joga novamente, rodada 2 na mesma sala c/ 4 jogadores',
+      lAgain.data.code === lCode && lAgain.data.status === 'playing' && lAgain.data.state.round === 2
+      && lAgain.data.playerCount === 4 && !lAgain.data.state.finished
+      && lAgain.data.state.pawns.every((pawns) => pawns.every((x) => x === -1)));
+    const lPoints2 = [];
+    for (const pl of lp) lPoints2.push((await call('GET', '/api/me', pl.token)).data.points);
+    check('ludo revanche: não duplica pontos', JSON.stringify(lPoints2) === JSON.stringify(lPoints));
+    // Sair no meio: jogo continua; anfitrião sai, próximo assume.
+    const lLeave = await call('POST', `/api/rooms/${lCode}/resign`, lp[3].token, {});
+    check('ludo: um sai e o jogo continua com 3', lLeave.data.status === 'playing' && lLeave.data.playerCount === 3);
+    await call('POST', `/api/rooms/${lCode}/resign`, lp[0].token, {});
+    const lNewHost = (await call('GET', `/api/rooms/${lCode}`, lp[1].token)).data;
+    check('ludo: anfitrião saiu, próximo jogador assume', lNewHost.isHost === true
+      && lNewHost.status === 'playing' && lNewHost.playerCount === 2);
+
+    // Completar a mesa até 4 com o computador (opção do anfitrião).
+    const fHost = (await call('POST', '/api/players', null, { name: 'LudoFillA' })).data;
+    const fGuest = (await call('POST', '/api/players', null, { name: 'LudoFillB' })).data;
+    const fRoom = await call('POST', '/api/rooms', fHost.token, { game: 'ludo', league: 'Bronze', mode: 'online' });
+    await call('POST', `/api/rooms/${fRoom.data.code}/join`, fGuest.token, {});
+    const fStart = await call('POST', `/api/rooms/${fRoom.data.code}/start`, fHost.token, { fillBots: true });
+    check('ludo completar com computador: 2 humanos + 2 computadores = 4',
+      fStart.data.status === 'playing' && fStart.data.playerCount === 4
+      && fStart.data.players.filter((pl) => pl.isBot).length === 2);
+    const fPlayers = [fHost, fGuest];
+    let fView = fStart.data, fBotPlayed = false;
+    for (let i = 0; i < 120 && !fView.state.finished; i++) {
+      const seat = fView.state.turn;
+      if (seat > 1) break; // computador deveria ter jogado sozinho
+      const mine = (await call('GET', `/api/rooms/${fRoom.data.code}`, fPlayers[seat].token)).data;
+      const moves = mine.state.legalMoves;
+      if (!moves.length) break;
+      fView = (await call('POST', `/api/rooms/${fRoom.data.code}/move`, fPlayers[seat].token, { move: moves[0] })).data;
+      if (fView.state.lastMove?.player > 1) fBotPlayed = true;
+      if (fBotPlayed && fView.state.turn <= 1) break;
+    }
+    check('ludo completar com computador: computadores jogam sozinhos na vez deles',
+      fBotPlayed && fView.state.turn <= 1);
+
+    // Jogo rápido de ludo: entra na sala aberta em vez de criar outra.
+    const lq1 = (await call('POST', '/api/players', null, { name: 'LudoRapido1' })).data;
+    const lq2 = (await call('POST', '/api/players', null, { name: 'LudoRapido2' })).data;
+    const lqr1 = await call('POST', '/api/rooms', lq1.token, { game: 'ludo', league: 'Prata', mode: 'quick' });
+    const lqr2 = await call('POST', '/api/rooms', lq2.token, { game: 'ludo', league: 'Prata', mode: 'quick' });
+    check('ludo rápido: os dois caem na mesma sala aberta (2/4)',
+      lqr1.data.code === lqr2.data.code && lqr2.data.status === 'waiting' && lqr2.data.playerCount === 2);
+
+    // Sozinho contra o computador: você + 3 computadores, revanche na sala.
+    const solo = (await call('POST', '/api/players', null, { name: 'LudoSolo' })).data;
+    const soloRoom = await call('POST', '/api/rooms', solo.token, { game: 'ludo', league: 'Bronze', mode: 'bot' });
+    check('ludo sozinho: mesa com você + 3 computadores',
+      soloRoom.data.status === 'playing' && soloRoom.data.playerCount === 4
+      && soloRoom.data.players.filter((pl) => pl.isBot).length === 3
+      && soloRoom.data.players[0].color === 'vermelho');
+    let soloView = soloRoom.data, soloBotPlayed = false;
+    for (let i = 0; i < 200 && !soloView.state.finished; i++) {
+      if (soloView.state.turn !== 0) break;
+      const moves = soloView.state.legalMoves;
+      if (!moves.length) break;
+      soloView = (await call('POST', `/api/rooms/${soloRoom.data.code}/move`, solo.token, { move: moves[0] })).data;
+      if (soloView.state.lastMove?.player > 0) soloBotPlayed = true;
+      if (soloBotPlayed && i > 6) break;
+    }
+    check('ludo sozinho: computadores jogam e a vez volta para você',
+      soloBotPlayed && (soloView.state.turn === 0 || soloView.state.finished));
+    if (!soloView.state.finished)
+      soloView = (await call('POST', `/api/rooms/${soloRoom.data.code}/resign`, solo.token, {})).data;
+    check('ludo sozinho: desistir encerra a rodada oferecendo revanche',
+      soloView.state.finished && !!soloView.state.rematch);
+    const soloAgain = await call('POST', `/api/rooms/${soloRoom.data.code}/rematch`, solo.token, {});
+    check('ludo sozinho: jogar novamente abre rodada 2 na mesma sala',
+      soloAgain.data.code === soloRoom.data.code && soloAgain.data.state.round === 2
+      && !soloAgain.data.state.finished && soloAgain.data.playerCount === 4);
+
 
     // ---- Bingo com vários jogadores: sala p/ até 10, bolinha sozinha ----
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
