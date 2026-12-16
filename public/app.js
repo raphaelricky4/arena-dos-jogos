@@ -8,7 +8,44 @@ const GAMES = {
   xadrez: { name: 'Xadrez', icon: '♞' },
   ludo: { name: 'Ludo', icon: '🎲' },
   bingo: { name: 'Bingo', icon: '🎱' },
+  truco: { name: 'Truco Paulista', icon: '🃏' },
+  blackjack: { name: 'Blackjack (21)', icon: '🂡' },
+  pife: { name: 'Pife', icon: '🂢' },
+  klondike: { name: 'Paciência Klondike', icon: '♠️' },
+  sinuca8: { name: 'Sinuca Bola 8', icon: '🎱' },
 };
+const CLASSIC_GAMES = ['velha', 'damas', 'domino', 'xadrez', 'ludo', 'bingo'];
+// Catálogo das categorias (Fase 1: jogáveis marcados; os demais "Em breve").
+const CARD_CATALOG = [
+  ['truco', '🃏', 'Truco Paulista', 'Dupla 2x2, vira e manilha. Peça truco, seis, nove e doze!', true],
+  [null, '🃏', 'Truco Mineiro', 'Manilhas fixas e mão de dez.', false],
+  [null, '🃏', 'Truco Gaudério', 'O truco do sul, com flor e envido.', false],
+  [null, '♠️', "Poker Texas Hold'em", 'Duas cartas na mão e cinco na mesa.', false],
+  [null, '♥️', 'Poker Omaha', 'Quatro cartas na mão, muita ação.', false],
+  [null, '♦️', 'Poker 5 Card Draw', 'O poker clássico de trocar cartas.', false],
+  [null, '🂡', 'Buraco Aberto', 'Canastras com descarte aberto.', false],
+  [null, '🂱', 'Buraco Fechado', 'Descarte fechado, mais estratégia.', false],
+  [null, '🂢', 'Buraco STBL', 'A versão sem tranca do buraco.', false],
+  ['pife', '🂢', 'Pife', '9 cartas: compre, descarte e bata com 3 jogos.', true],
+  [null, '🂣', 'Cacheta', 'Parente do pife, com coringa.', false],
+  [null, '🂤', 'Canastra', 'Forme canastras limpas e sujas.', false],
+  ['blackjack', '🂡', 'Blackjack (21)', 'Contra a banca: chegue perto de 21 sem estourar.', true],
+  [null, '🂥', 'Sueca', 'Duplas e bisca de trunfo.', false],
+  [null, '🂦', 'Copas', 'Evite copas e a dama de espadas.', false],
+  [null, '🂧', 'Escopa', 'Capture cartas somando 15.', false],
+  ['klondike', '♠️', 'Paciência Klondike', 'A paciência clássica, solo e relaxante.', true],
+  [null, '🕷️', 'Paciência Spider', 'Duas pilhas de cartas para organizar.', false],
+  [null, '🂨', 'FreeCell', 'Quatro células livres para pensar.', false],
+];
+const POOL_CATALOG = [
+  ['sinuca8', '🎱', 'Sinuca Bola 8', 'Lisas contra listadas. A 8 só por último!', true],
+  [null, '🟡', 'Sinuca Bola 9', 'Encaçape na ordem, da 1 até a 9.', false],
+  [null, '🔴', 'Sinuca Brasileira', 'Bolas coloridas e pontuação clássica.', false],
+  [null, '🟢', 'Snooker', 'Mesa grande, vermelhas e cores.', false],
+  [null, '⚔️', 'Mata-mata', 'Quem encaçapar mais, leva.', false],
+  [null, '🎯', 'Desafio individual', 'Treine tacadas e quebre recordes.', false],
+  [null, '🤝', 'Sinuca em duplas', '2x2 na mesma mesa.', false],
+];
 const LEAGUES = { Bronze: 30, Prata: 50, Ouro: 100, Diamante: 200, VIP: 500 };
 
 let me = null;
@@ -150,10 +187,22 @@ async function renderHome() {
     </div>
     <h3 class="mt">Jogos Disponíveis</h3>
     <div class="games">
-      ${Object.entries(GAMES).map(([id, g]) => `
+      ${CLASSIC_GAMES.map((id) => `
         <button class="game-card" onclick="pickGame('${id}')">
-          <div class="icon">${g.icon}</div><strong>${g.name}</strong>
+          <div class="icon">${GAMES[id].icon}</div><strong>${GAMES[id].name}</strong>
         </button>`).join('')}
+    </div>
+    <div class="category-grid mt">
+      <button class="category-card cards-cat" onclick="go('cards')">
+        <div class="cat-icon">🃏</div>
+        <strong>CARTAS</strong>
+        <small>Truco, Pife, Blackjack, Paciência e mais</small>
+      </button>
+      <button class="category-card pool-cat" onclick="go('pool')">
+        <div class="cat-icon">🎱</div>
+        <strong>SINUCA</strong>
+        <small>Bola 8 com física de verdade</small>
+      </button>
     </div>
     <div class="card">
       <h3>🎟️ Tem um código de convite?</h3>
@@ -190,16 +239,28 @@ async function renderLobby() {
         <button class="league ${name === selLeague ? 'sel' : ''}" onclick="selLeague='${name}';render()">${name}<small>${pts} pts</small></button>`).join('')}
     </div>
     <div class="card">
-      <button class="btn" onclick="createRoom('quick')">⚡ Jogo Rápido Online</button>
-      <p class="muted center" style="font-size:.9rem">${selGame === 'bingo'
+      ${['blackjack', 'klondike'].includes(selGame)
+        ? `<button class="btn" onclick="createRoom('bot')">${selGame === 'blackjack' ? '🂡 Sentar na mesa do 21' : '♠️ Começar a paciência'}</button>`
+        : '<button class="btn" onclick="createRoom(\'quick\')">⚡ Jogo Rápido Online</button>'}
+      <p class="muted center" style="font-size:.9rem">${selGame === 'truco'
+        ? 'Dupla 2x2 (parceiros de frente). Entre numa sala aberta ou crie e convide: o computador completa a mesa até 4. Vira define a manilha; placar até 12.'
+        : selGame === 'pife'
+        ? 'De 2 a 4 jogadores. Compre do monte ou do descarte, descarte e bata com 3 jogos (trincas ou sequências).'
+        : selGame === 'sinuca8'
+        ? 'Lisas contra listadas, física real das bolas. Mire arrastando na mesa, ajuste a força e taque. A bola 8 só por último!'
+        : selGame === 'blackjack'
+        ? 'Contra a banca (computador). Aposte fichas de pontos da sessão — sem dinheiro. Banca para no 17.'
+        : selGame === 'klondike'
+        ? 'Paciência solo: monte as fundações do Ás ao Rei, com desfazer e contador de movimentos.'
+        : selGame === 'bingo'
         ? 'Você entra numa sala de bingo aberta (até 10 jogadores) ou cria uma e aguarda a galera. A bolinha sorteia sozinha!'
         : selGame === 'ludo'
         ? 'Você entra numa sala de ludo aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa a partida. Tire 1 ou 6 para sair da base!'
         : selGame === 'domino'
         ? 'Você entra numa sala de dominó aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa e escolhe: individual ou em dupla (2x2)!'
         : 'Procuramos um adversário na mesma liga. Se não houver ninguém, você aguarda na sala.'}</p>
-      <button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : selGame === 'ludo' ? '🔗 Criar sala de ludo e convidar a galera' : selGame === 'domino' ? '🔗 Criar sala de dominó e convidar a galera' : '🔗 Criar sala e convidar amigo'}</button>
-      <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">${selGame === 'ludo' ? '🤖 Jogar sozinho (você + 3 computadores)' : '🤖 Jogar contra o computador'}</button></div>
+      ${['blackjack', 'klondike'].includes(selGame) ? '' : `<button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : selGame === 'ludo' ? '🔗 Criar sala de ludo e convidar a galera' : selGame === 'domino' ? '🔗 Criar sala de dominó e convidar a galera' : selGame === 'truco' ? '🔗 Criar sala de truco e convidar a galera' : selGame === 'pife' ? '🔗 Criar sala de pife e convidar a galera' : selGame === 'sinuca8' ? '🔗 Criar sala de sinuca e convidar amigo' : '🔗 Criar sala e convidar amigo'}</button>`}
+      <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">${selGame === 'ludo' ? '🤖 Jogar sozinho (você + 3 computadores)' : selGame === 'truco' ? '🤖 Jogar com computadores (você + parceiro bot)' : selGame === 'pife' ? '🤖 Jogar com computadores (mesa de 4)' : selGame === 'blackjack' ? '🂡 Jogar contra a banca' : selGame === 'klondike' ? '♠️ Jogar paciência solo' : '🤖 Jogar contra o computador'}</button></div>
     </div>
     <div class="card">
       <h3>Salas abertas de ${GAMES[selGame].name}</h3>
@@ -264,7 +325,7 @@ async function sendMove(move, silent = false) {
 }
 window.sendMove = sendMove;
 window.resign = async () => {
-  const multi = ['bingo', 'ludo', 'domino'].includes(room.game) && room.mode === 'online';
+  const multi = ['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game) && room.mode === 'online';
   if (!confirm(multi ? `Sair desta sala de ${GAMES[room.game].name.toLowerCase()}? O jogo continua para os outros.` : 'Desistir desta partida?')) return;
   try {
     room = await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} });
@@ -331,6 +392,13 @@ function sessionLine() {
   const ses = s.session || { wins: [0, 0], draws: 0 };
   const round = s.round || 1;
   if (round <= 1 && !ses.draws && !ses.wins.some((w) => w)) return '';
+  if (room.game === 'truco') {
+    const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+    return `<div class="center muted" style="font-weight:800">
+      Rodada ${round} · Duplas: ${name(0)} + ${name(2)} <strong>${ses.wins[0] || 0}</strong>
+      × <strong>${ses.wins[2] || 0}</strong> ${name(1)} + ${name(3)}
+    </div>`;
+  }
   if (room.game === 'domino' && s.teamMode) {
     const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
     return `<div class="center muted" style="font-weight:800">
@@ -339,7 +407,7 @@ function sessionLine() {
       ${ses.draws ? `· ${ses.draws} empate${ses.draws > 1 ? 's' : ''}` : ''}
     </div>`;
   }
-  if (['bingo', 'ludo', 'domino'].includes(room.game) && (room.players || []).length > 2) {
+  if (['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game) && (room.players || []).length > 2) {
     const placar = (room.players || []).map((pl) => `${esc(pl.name)} ${ses.wins[pl.seat] || 0}`).join(' · ');
     return `<div class="center muted" style="font-weight:800">
       Rodada ${round} · Placar da sessão: ${placar}
@@ -361,9 +429,10 @@ function multiPlayersHeader() {
   const s = room.state;
   const isLudo = room.game === 'ludo';
   const isDomino = room.game === 'domino';
+  const isCards = room.game === 'truco' || room.game === 'pife';
   const chips = (room.players || []).map((pl) => {
     const color = isLudo ? LUDO_COLORS[pl.seat] : null;
-    const isTurn = (isLudo || isDomino) && s && !s.finished && s.turn === pl.seat;
+    const isTurn = (isLudo || isDomino || isCards) && s && !s.finished && s.turn === pl.seat;
     return `
     <div class="player-box" style="padding:8px 4px;${pl.left ? 'opacity:.45' : ''}${isTurn && color ? `;border-color:${color.hex};box-shadow:0 0 0 2px ${color.hex}` : isTurn ? ';border-color:var(--green2);box-shadow:0 0 0 2px var(--green2)' : ''}">
       <div class="avatar" style="margin:0 auto;width:36px;height:36px;font-size:1rem${color ? `;background:${color.hex}` : ''}">${pl.isBot ? '🤖' : esc((pl.name || '?')[0].toUpperCase())}</div>
@@ -372,21 +441,26 @@ function multiPlayersHeader() {
       ${pl.isHost ? '<br><span class="gold" style="font-size:.78rem;font-weight:900">👑 anfitrião</span>' : ''}
       ${pl.isMe ? '<br><span class="muted" style="font-size:.78rem">(você)</span>' : ''}
       ${pl.left ? '<br><span class="muted" style="font-size:.78rem">saiu</span>' : ''}
-      ${isTurn ? `<br><span class="green" style="font-size:.78rem;font-weight:900">${isDomino ? '🁢' : '🎲'} vez dele(a)</span>` : ''}
+      ${isTurn ? `<br><span class="green" style="font-size:.78rem;font-weight:900">${isDomino ? '🁢' : isCards ? '🃏' : '🎲'} vez dele(a)</span>` : ''}
+      ${room.game === 'truco' ? `<br><span class="muted" style="font-size:.78rem">${pl.seat % 2 === room.seat % 2 ? (pl.isMe ? 'sua dupla' : '🤝 seu parceiro') : 'dupla adversária'}</span>` : ''}
+      ${isCards && pl.cardCount !== null && pl.cardCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">🂠 ${pl.cardCount} carta${pl.cardCount === 1 ? '' : 's'}</span>` : ''}
       ${isDomino && s?.teamMode ? `<br><span class="muted" style="font-size:.78rem">${pl.seat % 2 === room.seat % 2 ? (pl.isMe ? 'sua dupla' : '🤝 seu parceiro') : 'dupla adversária'}</span>` : ''}
       ${isDomino && pl.tileCount !== null && pl.tileCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">🁢 ${pl.tileCount} pedra${pl.tileCount === 1 ? '' : 's'}</span>` : ''}
       ${isLudo && pl.pawnsHome !== null && pl.pawnsHome !== undefined ? `<br><span class="muted" style="font-size:.78rem">🏠 ${pl.pawnsHome}/4 no centro</span>` : ''}
       ${room.game === 'bingo' && s && pl.markedCount !== null && pl.markedCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">${pl.markedCount}/25 marcados</span>` : ''}
     </div>`;
   }).join('');
-  const turnPlayer = (isLudo || isDomino) && s && !s.finished ? (room.players || []).find((pl) => pl.seat === s.turn) : null;
+  const turnPlayer = (isLudo || isDomino || isCards) && s && !s.finished ? (room.players || []).find((pl) => pl.seat === s.turn) : null;
   return `
     <div class="center muted" style="font-weight:900">👥 ${room.playerCount}/${room.maxPlayers} jogadores</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin-top:8px">${chips}</div>
     ${sessionLine()}
     <div class="center mt">
-      ${room.status === 'waiting' ? `<span class="turn-pill wait-pill">● Sala de espera do ${isLudo ? 'ludo' : isDomino ? 'dominó' : 'bingo'}</span>`
+      ${room.status === 'waiting' ? `<span class="turn-pill wait-pill">● Sala de espera</span>`
         : s?.finished ? ''
+        : isCards ? (s.turn === room.seat
+            ? '<span class="turn-pill">🟢 Sua vez!</span>'
+            : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')}${room.game === 'truco' && s.turn % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}</span>`)
         : isDomino ? (s.turn === room.seat
             ? '<span class="turn-pill">🟢 Sua vez!</span>'
             : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')}${s.teamMode && s.turn % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}</span>`)
@@ -399,8 +473,15 @@ function multiPlayersHeader() {
     </div>`;
 }
 function playersHeader() {
-  if (room.game === 'bingo' || room.game === 'ludo') return multiPlayersHeader();
+  if (['bingo', 'ludo', 'truco', 'pife'].includes(room.game)) return multiPlayersHeader();
   if (room.game === 'domino' && (room.mode === 'online' || (room.players || []).length > 2)) return multiPlayersHeader();
+  if (room.game === 'blackjack' || room.game === 'klondike') {
+    const s = room.state;
+    return `<div class="center mt">
+      <span class="turn-pill">${room.game === 'blackjack' ? '🂡 Você contra a banca' : '♠️ Paciência solo'}</span>
+      ${s?.message ? `<div class="gold mt" style="font-weight:800">${esc(s.message)}</div>` : ''}
+    </div>${sessionLine()}`;
+  }
   const s = room.state;
   const myTurn = s && !s.finished && s.turn === room.seat;
   const box = (name, seat) => `
@@ -431,10 +512,12 @@ function renderRoom(scrollTop = true) {
       <p class="muted">${room.status === 'expired' ? 'Esta sala expirou. Crie uma nova e convide de novo!' : 'O anfitrião cancelou esta sala.'}</p>
       <button class="btn mt" onclick="go('lobby')">Voltar aos jogos</button>
     </div>`;
-  } else if (room.status === 'waiting' && ['bingo', 'ludo', 'domino'].includes(room.game)) {
+  } else if (room.status === 'waiting' && ['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game)) {
     const isLudo = room.game === 'ludo';
     const isDomino = room.game === 'domino';
-    const label = isLudo ? 'LUDO' : isDomino ? 'DOMINÓ' : 'BINGO';
+    const isTruco = room.game === 'truco';
+    const isPife = room.game === 'pife';
+    const label = isLudo ? 'LUDO' : isDomino ? 'DOMINÓ' : isTruco ? 'TRUCO' : isPife ? 'PIFE' : 'BINGO';
     body = `
       <div class="card center" style="border-color:var(--gold)">
         <div class="muted" style="letter-spacing:.25em;font-weight:800">SALA DE ${label} · CÓDIGO</div>
@@ -443,9 +526,12 @@ function renderRoom(scrollTop = true) {
         Mande o <strong style="color:var(--text)">link de convite</strong>: quem abrir cai direto aqui — só escolhe o nome e entra.</p>
         <p style="font-weight:900">👥 Já estão na sala (${room.playerCount}/${room.maxPlayers}):<br>
           ${(room.players || []).filter((pl) => !pl.left).map((pl) =>
-            (isDomino ? `${pl.seat + 1}. ` : '') + esc(pl.name) + (pl.isHost ? ' 👑' : '')
+            ((isDomino || isTruco || isPife) ? `${pl.seat + 1}. ` : '') + esc(pl.name) + (pl.isHost ? ' 👑' : '')
+            + (isTruco ? ` <span class="muted">(dupla ${pl.seat % 2 === 0 ? '1' : '2'})</span>` : '')
             + (isLudo ? ` <span style="color:${LUDO_COLORS[pl.seat].hex}">● ${LUDO_COLORS[pl.seat].name}</span>` : '')
           ).join('<br>')}</p>
+        ${isTruco ? '<p class="muted" style="font-size:.9rem">Dupla <strong>2x2</strong>: jogadores <strong>1 + 3</strong> contra <strong>2 + 4</strong> (parceiros de frente, pela ordem de entrada). O computador completa a mesa até 4 se faltar gente.</p>' : ''}
+        ${isPife ? '<p class="muted" style="font-size:.9rem">De <strong>2 a 4 jogadores</strong>. O anfitrião pode completar a mesa com o computador.</p>' : ''}
         ${isDomino ? '<p class="muted" style="font-size:.9rem">Modo: o anfitrião escolhe ao começar — <strong>individual</strong> (2 a 4 jogadores, cada um por si) ou <strong>em dupla 2x2</strong> (jogadores <strong>1 + 3</strong> contra <strong>2 + 4</strong>, pela ordem de entrada; o computador completa a mesa se faltar gente).</p>' : ''}
         <button class="btn" onclick="shareInvite()">🔗 Compartilhar convite</button>
         <div class="mt"><button class="btn-outline" onclick="copyCode()">📋 Copiar código</button></div>
@@ -453,17 +539,17 @@ function renderRoom(scrollTop = true) {
           ? `${isDomino ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
                <input type="checkbox" id="teamMode" style="width:22px;height:22px">
                Jogar em dupla (2x2) 🤝</label>` : ''}
-             ${(isLudo || isDomino) ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
+             ${(isLudo || isDomino || isPife) ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
                <input type="checkbox" id="fillBots" checked style="width:22px;height:22px">
                Completar a mesa até 4 com o computador 🤖</label>` : ''}
-             <div class="mt"><button class="btn-gold" ${room.game === 'bingo' && room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startMulti()">${isLudo ? '🎲 Começar o ludo' : isDomino ? '🁢 Começar o dominó' : '🎱 Começar o bingo'}</button></div>
+             <div class="mt"><button class="btn-gold" ${room.game === 'bingo' && room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startMulti()">${isLudo ? '🎲 Começar o ludo' : isDomino ? '🁢 Começar o dominó' : isTruco ? '🃏 Começar o truco' : isPife ? '🂢 Começar o pife' : '🎱 Começar o bingo'}</button></div>
              <p class="muted" style="font-size:.88rem">${room.playerCount < 2
-               ? (isLudo || isDomino ? 'Você pode começar só com computadores ou chamar a galera pelo link.'
+               ? (isLudo || isDomino || isTruco || isPife ? 'Você pode começar só com computadores ou chamar a galera pelo link.'
                          : 'Chame pelo menos mais 1 jogador para começar. (Ou jogue contra o computador no lobby.)')
                : isLudo ? 'Quando começar, ninguém mais entra nesta partida. Quem não completar a mesa, o computador preenche se a opção estiver marcada.'
                : isDomino ? 'Quando começar, ninguém mais entra nesta partida. Em dupla, parceiros ficam um de frente pro outro (1 + 3 contra 2 + 4) e o computador completa a mesa se faltar gente.'
                : 'Quando começar, ninguém mais entra nesta rodada e a bolinha sorteia sozinha.'}</p>`
-          : `<p class="gold" style="font-weight:900">⏳ Aguardando o anfitrião (${esc(room.hostName)}) começar o ${isLudo ? 'ludo' : isDomino ? 'dominó' : 'bingo'}...</p>`}
+          : `<p class="gold" style="font-weight:900">⏳ Aguardando o anfitrião (${esc(room.hostName)}) começar...</p>`}
         <div class="mt"><button class="btn-outline" onclick="resign()">${room.isHost ? 'Cancelar sala' : 'Sair da sala'}</button></div>
         <p class="muted" style="font-size:.88rem">A sala de espera expira em 15 minutos sem ninguém entrar.</p>
       </div>`;
@@ -499,7 +585,7 @@ function renderRoom(scrollTop = true) {
     const oppAccepted = !!r?.accepts?.[1 - room.seat];
     const secsLeft = r ? Math.max(0, Math.ceil((r.deadline - Date.now()) / 1000)) : 0;
     let actions = '';
-    if (['bingo', 'ludo', 'domino'].includes(room.game) && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
+    if (['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game) && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
       const wantCount = (r.accepts || []).filter(Boolean).length;
       actions = room.isHost || room.mode === 'bot'
         ? `<button class="btn mt" onclick="rematchNow()">▶ Jogar novamente</button>
@@ -543,7 +629,7 @@ function renderRoom(scrollTop = true) {
     body = `
       <div class="card victory">
         <div class="big">${s.draw ? '🤝' : iWon ? '🏆' : '💪'}</div>
-        <h2>${s.draw ? 'EMPATE!' : s.teamMode && iWon ? 'SUA DUPLA VENCEU! 🤝' : iWon ? 'VOCÊ VENCEU!' : s.teamMode ? 'A OUTRA DUPLA VENCEU' : room.maxPlayers > 2 && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
+        <h2>${s.draw ? 'EMPATE!' : (s.teamMode || room.game === 'truco') && iWon ? 'SUA DUPLA VENCEU! 🤝' : iWon ? 'VOCÊ VENCEU!' : (s.teamMode || room.game === 'truco') ? 'A OUTRA DUPLA VENCEU' : room.maxPlayers > 2 && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
         <p class="muted">${s.draw ? 'Rodada empatada.' : iWon ? `+${room.winPoints} pontos para você${s.teamMode ? ' e seu parceiro' : ''}!` : '+5 pontos de participação. A próxima é sua!'}</p>
         ${sessionLine()}
         ${renderBoard(true)}
@@ -578,6 +664,11 @@ function renderBoard(finished) {
     case 'domino': return boardDomino(s, finished);
     case 'ludo': return boardLudo(s, finished);
     case 'bingo': return boardBingo(s, finished);
+    case 'truco': return boardTruco(s, finished);
+    case 'blackjack': return boardBlackjack(s, finished);
+    case 'pife': return boardPife(s, finished);
+    case 'klondike': return boardKlondike(s, finished);
+    case 'sinuca8': return boardSinuca(s, finished);
   }
   return '';
 }
@@ -1122,6 +1213,374 @@ function boardBingo(s, finished) {
   </div>`;
 }
 
+
+// ------------------------------------------------------------------ CARTAS + SINUCA (Fase 1)
+const isRedSuit = (c) => c && (c.s === '♥' || c.s === '♦');
+function playingCard(c, opts = {}) {
+  if (!c) return '<div class="pcard empty"></div>';
+  if (c.hidden) return '<div class="pcard back">👑</div>';
+  const cls = `pcard ${isRedSuit(c) ? 'red' : 'black'} ${opts.sel ? 'sel' : ''} ${opts.small ? 'small' : ''}`;
+  const click = opts.onclick ? `onclick="${opts.onclick}" role="button"` : '';
+  return `<div class="${cls}" ${click}>
+    <span class="pc-corner">${c.r}<br>${c.s}</span>
+    <span class="pc-mid">${c.s}</span>
+    <span class="pc-corner bottom">${c.r}<br>${c.s}</span>
+  </div>`;
+}
+const cardBacks = (n) => Array.from({ length: n }, () => '<div class="pcard back small">👑</div>').join('');
+
+// --- Truco Paulista
+function boardTruco(s, finished) {
+  const myTurn = !finished && s.turn === room.seat;
+  const pending = s.pendingRaise;
+  const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+  const raiseLabel = pending ? { 3: 'TRUCO!', 6: 'SEIS!', 9: 'NOVE!', 12: 'DOZE!' }[pending.proposed] : '';
+  let actions = '';
+  if (!finished && s.phase === 'handEnd') {
+    actions = `<button class="btn-gold mt" onclick="sendMove({action:'nextHand'})">▶ Próxima mão</button>`;
+  } else if (!finished && pending && myTurn) {
+    actions = `<div class="row mt">
+      <button class="btn" onclick="sendMove({action:'accept'})">✅ Aceitar ${pending.proposed}</button>
+      <button class="btn-outline" onclick="sendMove({action:'fold'})">🏃 Correr</button>
+      ${pending.proposed < 12 ? `<button class="btn-gold" onclick="sendMove({action:'reraise'})">🔥 Pedir ${pending.proposed === 3 ? 6 : pending.proposed === 6 ? 9 : 12}</button>` : ''}
+    </div>`;
+  } else if (!finished && myTurn) {
+    const canRaise = (s.legalMoves || []).some((m) => m.action === 'raise');
+    actions = `<p class="center muted">Toque numa carta para jogar.${canRaise ? ' Ou peça truco!' : ''}</p>
+      ${canRaise ? `<div class="center"><button class="btn-gold" onclick="sendMove({action:'raise'})">🔥 ${s.stake === 1 ? 'TRUCO!' : `Pedir ${s.stake === 3 ? 6 : s.stake === 6 ? 9 : 12}!`}</button></div>` : ''}`;
+  }
+  return `<div class="card felt">
+    <div class="center" style="font-weight:900;font-size:1.05rem">
+      Placar: <span class="gold">${s.score[0]}</span> × <span class="gold">${s.score[1]}</span>
+      <span class="muted">· mão ${s.handNumber} vale ${s.stake}${s.maoDeOnze ? ' (mão de onze)' : ''}</span>
+    </div>
+    <div class="center muted" style="font-size:.9rem">
+      ${name(0)} + ${name(2)} <strong>contra</strong> ${name(1)} + ${name(3)} · primeiro a 12
+    </div>
+    <div class="truco-table mt">
+      <div class="center">
+        <div class="muted" style="font-size:.85rem;font-weight:800">VIRA</div>
+        ${playingCard(s.vira)}
+        <div class="gold" style="font-weight:900;font-size:.9rem">Manilha: ${s.manilha}</div>
+      </div>
+      <div class="truco-trick">
+        ${(s.trick.length ? s.trick : (s.lastTrick?.cards || [])).map((t) => `
+          <div class="center"><div class="muted" style="font-size:.78rem;font-weight:800">${name(t.seat)}</div>${playingCard(t.card, { small: true })}</div>`).join('')
+          || '<p class="muted center">Mesa vazia — quem começa joga a primeira carta.</p>'}
+      </div>
+    </div>
+    <div class="center muted" style="font-size:.9rem">
+      Vazas desta mão: ${s.trickResults.map((r) => r === null ? '🤝 canga' : `dupla ${r + 1}`).join(' · ') || 'nenhuma ainda'}
+      ${pending ? `<br><strong class="gold" style="font-size:1.15rem">🔥 ${raiseLabel}</strong> ${name(pending.bySeat)} pediu ${pending.proposed}!` : ''}
+    </div>
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas</h4>
+    <div class="hand-row">
+      ${(s.myHand || []).map((c, i) => playingCard(c, {
+        onclick: myTurn && !pending && s.phase === 'play' ? `sendMove({action:'play',index:${i}})` : '',
+      })).join('') || '<span class="muted">Sem cartas nesta mão.</span>'}
+    </div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">Manilhas são as cartas logo acima da vira (paus &gt; copas &gt; espadas &gt; ouros).
+    Mão vale 1; truco 3, seis 6, nove 9, doze 12. Na mão de onze (dupla com 11) a mão vale 3 e não pode pedir truco.</p>
+  </div>`;
+}
+
+// --- Blackjack (21)
+function boardBlackjack(s, finished) {
+  let actions = '';
+  if (!finished && s.phase === 'bet') {
+    actions = `<h4 class="center">Sua aposta (fichas de pontos, sem dinheiro)</h4>
+      <div class="row mt" style="justify-content:center;flex-wrap:wrap">
+        ${(s.legalMoves || []).map((m) => `<button class="btn-gold" style="flex:0 1 auto" onclick="sendMove({action:'bet',amount:${m.amount}})">${m.amount} fichas</button>`).join('')}
+      </div>`;
+  } else if (!finished && s.phase === 'play') {
+    actions = `<div class="row mt">
+      <button class="btn" onclick="sendMove({action:'hit'})">🂡 Pedir carta</button>
+      <button class="btn-outline" onclick="sendMove({action:'stand'})">✋ Parar</button>
+      ${(s.legalMoves || []).some((m) => m.action === 'double')
+        ? `<button class="btn-gold" onclick="sendMove({action:'double'})">⏫ Dobrar</button>` : ''}
+    </div>`;
+  }
+  return `<div class="card felt">
+    <div class="center" style="font-weight:900">💰 Saldo da sessão: <span class="gold">${s.balance} fichas</span>
+      ${s.bet ? `<span class="muted">· aposta: ${s.bet}${s.doubled ? ' (dobrada)' : ''}</span>` : ''}</div>
+    <h4 class="center" style="margin:14px 0 6px">Banca ${s.dealerValue !== null && s.dealerValue !== undefined ? `· ${s.dealerValue}${s.phase !== 'done' && s.dealerCards.length ? '+' : ''}` : ''}</h4>
+    <div class="hand-row">${(s.dealerCards || []).map((c) => playingCard(c)).join('') || '<span class="muted">Aguardando aposta...</span>'}</div>
+    <h4 class="center" style="margin:14px 0 6px">Você ${s.playerValue !== null && s.playerValue !== undefined ? `· ${s.playerValue}` : ''}</h4>
+    <div class="hand-row">${(s.playerCards || []).map((c) => playingCard(c)).join('') || '<span class="muted">Escolha a aposta para receber as cartas.</span>'}</div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">Chegue perto de 21 sem estourar. A banca para em todo 17.
+    Blackjack natural (Ás + carta de 10) paga 3:2 nas fichas. Fichas são só da sessão — sem dinheiro.</p>
+  </div>`;
+}
+
+// --- Pife
+function boardPife(s, finished) {
+  const myTurn = !finished && s.turn === room.seat;
+  const canBeatIdx = new Set((s.legalMoves || []).filter((m) => m.canBeat).map((m) => m.index));
+  let actions = '';
+  if (!finished && myTurn && s.phase === 'draw') {
+    actions = `<div class="row mt">
+      <button class="btn" onclick="sendMove({action:'drawStock'})">🂠 Comprar do monte (${s.stockCount})</button>
+      <button class="btn-outline" onclick="sendMove({action:'drawDiscard'})">♻️ Pegar o descarte</button>
+    </div>`;
+  } else if (!finished && myTurn && s.phase === 'discard') {
+    actions = `<p class="center muted">Toque na carta que quer descartar.${canBeatIdx.size ? ' <strong class="gold">Você pode BATER!</strong> Toque na carta destacada.' : ''}</p>`;
+  }
+  return `<div class="card felt">
+    <div class="row" style="justify-content:center;gap:26px">
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">MONTE (${s.stockCount})</div>
+        <div class="pcard back">👑</div></div>
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">DESCARTE</div>
+        ${playingCard(s.discardTop)}</div>
+    </div>
+    ${finished && s.revealedHands ? `<h4 class="center mt">Mãos reveladas</h4>
+      ${s.revealedHands.map((h, seat) => `<div class="center muted" style="font-size:.9rem;font-weight:800">${esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`)}</div>
+        <div class="hand-row small-hand">${h.map((c) => playingCard(c, { small: true })).join('')}</div>`).join('')}` : ''}
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas (${(s.myHand || []).length})</h4>
+    <div class="hand-row pife-hand">
+      ${(s.myHand || []).map((c, i) => playingCard(c, {
+        small: true, sel: canBeatIdx.has(i),
+        onclick: myTurn && s.phase === 'discard'
+          ? `sendMove({action:'discard',index:${i}${canBeatIdx.has(i) ? ',declare:true' : ''}})` : '',
+      })).join('')}
+    </div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">Bata ficando com 9 cartas em <strong>3 jogos</strong>: trinca (mesmo valor, naipes diferentes)
+    ou sequência do mesmo naipe (Ás vale A-2-3 ou Q-K-A). Sem coringa.</p>
+  </div>`;
+}
+
+// --- Paciência Klondike
+let klonSel = null; // {type:'waste'|'foundation'|'tableau', index, cardIndex}
+window.klonSelect = (type, index, cardIndex) => {
+  if (klonSel && klonSel.type === type && klonSel.index === index && klonSel.cardIndex === cardIndex) klonSel = null;
+  else klonSel = { type, index, cardIndex };
+  renderRoom(false);
+};
+window.klonDest = async (type, index) => {
+  if (!klonSel) return toast('Primeiro toque numa carta para selecionar.');
+  const from = { ...klonSel };
+  klonSel = null;
+  await sendMove({ action: 'move', from, to: { type, index } });
+};
+window.klonAutoFoundation = async () => {
+  const s = room.state;
+  // Tenta mandar a carta selecionada (ou o topo do descarte) p/ uma fundação.
+  const from = klonSel || (s.wasteTop ? { type: 'waste', index: 0 } : null);
+  if (!from) return toast('Selecione uma carta primeiro.');
+  klonSel = null;
+  for (let i = 0; i < 4; i++) {
+    try {
+      room = await api(`/api/rooms/${room.code}/move`, { method: 'POST', body: { move: { action: 'move', from, to: { type: 'foundation', index: i } } } });
+      renderRoom(false);
+      if (room.state?.finished) refreshMe();
+      return;
+    } catch { /* tenta a próxima fundação */ }
+  }
+  toast('Essa carta ainda não vai para a fundação.');
+  renderRoom(false);
+};
+function boardKlondike(s, finished) {
+  const secs = Math.max(0, Math.floor((Date.now() - (s.startedAt || Date.now())) / 1000));
+  const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  const isSel = (type, index, cardIndex) => klonSel && klonSel.type === type && klonSel.index === index
+    && (cardIndex === undefined || klonSel.cardIndex === cardIndex);
+  return `<div class="card felt klondike">
+    <div class="center" style="font-weight:900">Movimentos: <span class="gold">${s.moves}</span>
+      <span class="muted">· tempo ${time} · fundações ${s.foundations.reduce((a, f) => a + f.length, 0)}/52</span></div>
+    <div class="klon-top mt">
+      <div class="center">
+        <div class="muted klon-label">MONTE (${s.stockCount})</div>
+        ${s.stockCount ? `<div class="pcard back" onclick="sendMove({action:'draw'})" role="button">👑</div>`
+          : `<div class="pcard empty" onclick="sendMove({action:'draw'})" role="button">↻</div>`}
+      </div>
+      <div class="center">
+        <div class="muted klon-label">DESCARTE</div>
+        ${s.wasteTop ? playingCard(s.wasteTop, { sel: isSel('waste', 0), onclick: "klonSelect('waste',0)" })
+          : '<div class="pcard empty"></div>'}
+      </div>
+      <div class="klon-foundations">
+        ${s.foundations.map((f, i) => `<div class="center">
+          <div class="muted klon-label">${['♠', '♥', '♦', '♣'][i]}</div>
+          ${f.length ? playingCard(f[f.length - 1], { sel: isSel('foundation', i), onclick: `klonDest('foundation',${i})` })
+            : `<div class="pcard empty" onclick="klonDest('foundation',${i})" role="button">A</div>`}
+        </div>`).join('')}
+      </div>
+    </div>
+    <div class="klon-tableau mt">
+      ${s.tableau.map((pile, col) => `<div class="klon-col">
+        ${pile.length ? pile.map((c, i) => c.up
+          ? `<div class="klon-card" style="margin-top:${i ? -46 : 0}px">${playingCard(c, {
+              sel: isSel('tableau', col, i),
+              onclick: klonSel && !(klonSel.type === 'tableau' && klonSel.index === col) && i === pile.length - 1
+                ? `klonDest('tableau',${col})` : `klonSelect('tableau',${col},${i})`,
+            })}</div>`
+          : `<div class="klon-card" style="margin-top:${i ? -46 : 0}px"><div class="pcard back">👑</div></div>`).join('')
+          : `<div class="pcard empty" onclick="klonDest('tableau',${col})" role="button">K</div>`}
+      </div>`).join('')}
+    </div>
+    ${finished ? '' : `<div class="row mt" style="flex-wrap:wrap">
+      <button class="btn-ghost" onclick="klonAutoFoundation()">⬆️ Mandar p/ fundação</button>
+      <button class="btn-ghost" onclick="sendMove({action:'undo'})" ${s.undoCount ? '' : 'disabled style="opacity:.5"'}>↩️ Desfazer</button>
+      <button class="btn-ghost" onclick="if(confirm('Começar um jogo novo?'))sendMove({action:'newGame'})">🔄 Novo jogo</button>
+    </div>
+    <p class="center muted" style="font-size:.88rem">Toque numa carta e depois no destino. Tableau: cores alternadas em ordem decrescente;
+    fundações por naipe do Ás ao Rei; só Rei entra em coluna vazia. Comprar 1 carta do monte.</p>`}
+  </div>`;
+}
+
+// --- Sinuca Bola 8
+let poolAim = { angle: 0, power: 0.55 };
+let poolAnimatedSeq = 0;
+const POOL_COLORS = { 1: '#facc15', 2: '#2563eb', 3: '#dc2626', 4: '#7c3aed', 5: '#f97316', 6: '#16a34a', 7: '#991b1b', 8: '#111827' };
+function poolBallColor(n) { return POOL_COLORS[n > 8 ? n - 8 : n] || '#fff'; }
+function drawPool(canvas, balls, aim) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const sx = W / 1000, sy = H / 500;
+  ctx.clearRect(0, 0, W, H);
+  // Madeira + feltro
+  ctx.fillStyle = '#5b3413'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#0b6e35'; ctx.fillRect(18 * sx, 18 * sy, W - 36 * sx, H - 36 * sy);
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(250 * sx, 18 * sy); ctx.lineTo(250 * sx, H - 18 * sy); ctx.stroke();
+  // Caçapas
+  for (const [px, py] of [[0, 0], [500, 0], [1000, 0], [0, 500], [500, 500], [1000, 500]]) {
+    ctx.fillStyle = '#050505';
+    ctx.beginPath(); ctx.arc((18 + px * 0.964) * sx, (18 + py * 0.928) * sy, 24 * sx, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.stroke();
+  }
+  const mapX = (x) => (18 + x * 0.964) * sx;
+  const mapY = (y) => (18 + y * 0.928) * sy;
+  const cue = balls.find((b) => b.n === 0 && !b.pocketed);
+  if (aim && cue) {
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.setLineDash([8, 7]); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(mapX(cue.x), mapY(cue.y));
+    ctx.lineTo(mapX(cue.x + Math.cos(aim.angle) * 260), mapY(cue.y + Math.sin(aim.angle) * 260)); ctx.stroke();
+    ctx.setLineDash([]);
+    // Taco atrás da branca
+    ctx.strokeStyle = '#d9a05b'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mapX(cue.x - Math.cos(aim.angle) * 34), mapY(cue.y - Math.sin(aim.angle) * 34));
+    ctx.lineTo(mapX(cue.x - Math.cos(aim.angle) * 230), mapY(cue.y - Math.sin(aim.angle) * 230));
+    ctx.stroke();
+  }
+  for (const b of balls) {
+    if (b.pocketed) continue;
+    const x = mapX(b.x), y = mapY(b.y), r = 14 * sx;
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath(); ctx.arc(x + 2, y + 3, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = b.n === 0 ? '#ffffff' : b.n > 8 ? '#ffffff' : poolBallColor(b.n);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    if (b.n > 8) {
+      ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = poolBallColor(b.n); ctx.fillRect(x - r, y - r * 0.55, r * 2, r * 1.1);
+      ctx.restore();
+    }
+    if (b.n !== 0) {
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r * 0.52, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.font = `900 ${Math.max(9, r * 0.72)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(b.n), x, y + 1);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.4, r * 0.22, 0, Math.PI * 2); ctx.fill();
+  }
+}
+window.poolAimAt = (ev) => {
+  const canvas = document.getElementById('poolCanvas');
+  if (!canvas || !room?.state) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (((ev.clientX - rect.left) / rect.width) * 1000 - 18) / 0.964;
+  const y = (((ev.clientY - rect.top) / rect.height) * 500 - 18) / 0.928;
+  const s = room.state;
+  if (s.phase === 'place' && s.turn === room.seat && !s.finished) {
+    sendMove({ action: 'placeCue', x: Math.round(x), y: Math.round(y) });
+    return;
+  }
+  const cue = s.balls.find((b) => b.n === 0);
+  if (!cue || s.turn !== room.seat || s.finished) return;
+  poolAim.angle = Math.atan2(y - cue.y, x - cue.x);
+  drawPool(canvas, s.balls, poolAim);
+};
+window.poolShoot = () => sendMove({ action: 'shoot', angle: poolAim.angle, power: poolAim.power });
+function boardSinuca(s, finished) {
+  const myTurn = !finished && s.turn === room.seat;
+  const groupLabel = (seat) => s.groups[seat] ? (s.groups[seat] === 'lisas' ? 'lisas (1–7)' : 'listadas (9–15)') : 'mesa aberta';
+  const remaining = (seat) => s.groups[seat]
+    ? s.balls.filter((b) => !b.pocketed && (s.groups[seat] === 'lisas' ? b.n >= 1 && b.n <= 7 : b.n >= 9)).length
+    : null;
+  setTimeout(() => {
+    const canvas = document.getElementById('poolCanvas');
+    if (!canvas) return;
+    const shot = s.lastShot;
+    if (shot && shot.seq !== poolAnimatedSeq && shot.frames?.length) {
+      poolAnimatedSeq = shot.seq;
+      let i = 0;
+      const step = () => {
+        if (!document.getElementById('poolCanvas')) return;
+        const frame = shot.frames[Math.min(i, shot.frames.length - 1)];
+        drawPool(canvas, frame.map(([n, x, y, pk]) => ({ n, x, y, pocketed: !!pk })), null);
+        i += 2;
+        if (i < shot.frames.length) requestAnimationFrame(step);
+        else drawPool(canvas, s.balls, myTurn && s.phase === 'aim' ? poolAim : null);
+      };
+      requestAnimationFrame(step);
+    } else {
+      drawPool(canvas, s.balls, myTurn && s.phase === 'aim' ? poolAim : null);
+    }
+  }, 30);
+  return `<div class="card pool-card">
+    <div class="center" style="font-weight:900">
+      Você: <span class="gold">${groupLabel(room.seat)}</span>${remaining(room.seat) !== null ? ` · faltam ${remaining(room.seat)}` : ''}
+      <span class="muted">· adversário: ${groupLabel(1 - room.seat)}${remaining(1 - room.seat) !== null ? ` · faltam ${remaining(1 - room.seat)}` : ''}</span>
+    </div>
+    <canvas id="poolCanvas" width="1000" height="500" class="pool-canvas"
+      onpointerdown="poolAimAt(event)" onpointermove="if(event.buttons)poolAimAt(event)"></canvas>
+    ${finished ? '' : myTurn && s.phase === 'place'
+      ? '<p class="center gold" style="font-weight:900">🎱 Bola na mão: toque na mesa onde quer colocar a branca.</p>'
+      : myTurn ? `<div class="pool-controls">
+          <label style="font-weight:800">Força
+            <input type="range" min="10" max="100" value="${Math.round(poolAim.power * 100)}"
+              oninput="poolAim.power=this.value/100">
+          </label>
+          <button class="btn-gold" onclick="poolShoot()">🎱 TACAR</button>
+        </div>
+        <p class="center muted" style="font-size:.9rem">Arraste/toque na mesa para mirar (a linha mostra a direção), ajuste a força e taque.</p>`
+      : '<p class="center muted">⏳ Aguardando a tacada do adversário...</p>'}
+    <p class="center muted" style="font-size:.88rem">Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
+    Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário.
+    A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.</p>
+  </div>`;
+}
+
+
+// ------------------------------------------------------------------ categorias CARTAS / SINUCA
+function catalogScreen(title, icon, catalog, backLabel) {
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="btn-ghost btn-sm" onclick="go('home')">← Início</button>
+      <strong>${icon} ${title}</strong>
+      <div style="font-size:28px">👑</div>
+    </div>
+    <div class="catalog-grid">
+      ${catalog.map(([id, ic, name, desc, playable]) => `
+        <div class="catalog-card ${playable ? '' : 'soon'}">
+          <div class="cat-icon">${ic}</div>
+          <strong>${name}</strong>
+          <small>${desc}</small>
+          ${playable
+            ? `<button class="btn btn-sm mt" onclick="pickGame('${id}')">▶ JOGAR</button>`
+            : '<button class="btn-ghost btn-sm mt" disabled>Em breve</button>'}
+        </div>`).join('')}
+    </div>
+    <p class="muted center" style="font-size:.9rem">Novos jogos entram aos poucos, testados um a um. Tudo gratuito, valendo pontos.</p>
+    ${nav('lobby')}`;
+}
+function renderCards() { catalogScreen('CARTAS', '🃏', CARD_CATALOG); }
+function renderPool() { catalogScreen('SINUCA', '🎱', POOL_CATALOG); }
+
 // ------------------------------------------------------------------ ranking/histórico
 async function renderRanking() {
   let rows = [];
@@ -1147,7 +1606,7 @@ async function renderHistory() {
     <div class="card">
       ${rows.length ? rows.map((r) => `
         <div class="room-row">
-          <div><strong>${GAMES[r.game].icon} ${GAMES[r.game].name}</strong> · ${r.league}${r.round > 1 ? ` · rodada ${r.round}` : ''}<br>
+          <div><strong>${GAMES[r.game]?.icon || '🎮'} ${GAMES[r.game]?.name || r.game}</strong> · ${r.league}${r.round > 1 ? ` · rodada ${r.round}` : ''}<br>
           <span class="muted">contra ${esc(r.opponent || '—')} · ${new Date(r.at).toLocaleString('pt-BR')}</span></div>
           <strong class="${r.result === 'vitória' ? 'green' : r.result === 'derrota' ? 'red' : 'gold'}">${r.result}</strong>
         </div>`).join('') : '<p class="muted">Nenhuma partida ainda. Bora jogar!</p>'}
@@ -1160,6 +1619,8 @@ function render() {
   if (!me) return renderProfile();
   if (screen === 'room') return renderRoom();
   if (screen === 'lobby') return renderLobby();
+  if (screen === 'cards') return renderCards();
+  if (screen === 'pool') return renderPool();
   if (screen === 'ranking') return renderRanking();
   if (screen === 'history') return renderHistory();
   return renderHome();

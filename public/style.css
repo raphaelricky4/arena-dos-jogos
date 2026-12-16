@@ -157,3 +157,53 @@ input[type=text]:focus{outline:none;border-color:var(--green)}
 .mt{margin-top:14px}.mb{margin-bottom:14px}
 select{width:100%;padding:12px;border-radius:12px;background:#0d120f;color:var(--text);border:1.5px solid #2b3830;font:inherit}
 @media (max-width:380px){.logo-title{font-size:1.9rem}.code-big{font-size:2rem}}
+
+/* ===== Fase 1: CARTAS + SINUCA ===== */
+.category-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.category-card{border-radius:20px;padding:22px 12px;color:#fff;text-align:center;border:2px solid rgba(212,175,55,.65);cursor:pointer}
+.category-card strong{display:block;font-size:1.45rem;letter-spacing:.12em}
+.category-card small{opacity:.92;font-weight:700}
+.category-card .cat-icon{font-size:52px;line-height:1.1}
+.cards-cat{background:linear-gradient(150deg,#14532d,#052e16 65%)}
+.pool-cat{background:linear-gradient(150deg,#0b6e35,#04240f 65%)}
+.catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:14px}
+.catalog-card{background:linear-gradient(180deg,#16211a,#0d120f);border:1.5px solid #2b3830;border-radius:18px;padding:16px 12px;text-align:center;display:flex;flex-direction:column;align-items:center}
+.catalog-card .cat-icon{font-size:42px;line-height:1.15}
+.catalog-card strong{font-size:1.02rem}
+.catalog-card small{color:var(--muted);flex:1;margin-top:4px}
+.catalog-card.soon{opacity:.62}
+.catalog-card button{width:100%}
+.card.felt{background:radial-gradient(ellipse at 50% 35%,#117a3d,#075e2c 70%,#054a22);border-color:rgba(212,175,55,.55)}
+.card.felt .muted{color:#d7f0df}
+.hand-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+.pcard{position:relative;width:74px;height:104px;background:linear-gradient(160deg,#fff,#eef1f4);border-radius:10px;border:1.5px solid #c8cfd6;box-shadow:0 5px 12px rgba(0,0,0,.35);color:#111827;flex:0 0 auto}
+.pcard.red{color:#c81e1e}.pcard.black{color:#111827}
+.pcard.small{width:56px;height:80px}
+.pcard.back{background:repeating-linear-gradient(45deg,#7f1d1d 0 8px,#991b1b 8px 16px);color:#ffe9a8;display:flex;align-items:center;justify-content:center;font-size:30px;border-color:#d4af37}
+.pcard.empty{background:rgba(255,255,255,.12);border:2px dashed rgba(255,255,255,.5);color:rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:1.3rem;box-shadow:none}
+.pcard.sel{outline:3px solid var(--gold);transform:translateY(-8px)}
+.pcard[role="button"]{cursor:pointer}
+.pc-corner{position:absolute;top:5px;left:7px;font-weight:900;font-size:1rem;line-height:1.05;text-align:center}
+.pc-corner.bottom{top:auto;left:auto;bottom:5px;right:7px;transform:rotate(180deg)}
+.pc-mid{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:38px}
+.pcard.small .pc-mid{font-size:28px}
+.pcard.small .pc-corner{font-size:.85rem}
+.truco-table{display:flex;gap:18px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.truco-trick{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;min-height:110px;align-items:flex-start}
+.pife-hand{max-width:430px;margin:0 auto}
+.small-hand{gap:5px}
+.klondike .pcard{width:52px;height:74px}
+.klondike .pc-mid{font-size:26px}
+.klondike .pc-corner{font-size:.82rem}
+.klon-top{display:flex;gap:10px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.klon-foundations{display:flex;gap:8px}
+.klon-label{font-size:.72rem;font-weight:800}
+.klon-tableau{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:start}
+.klon-col{min-height:74px}
+.klon-card{position:relative}
+.klon-col .pcard{width:100%;max-width:52px;margin:0 auto}
+@media (max-width:430px){.klondike .pcard{height:64px}.klon-col .pcard{max-width:46px}.klondike .pc-mid{font-size:21px}}
+.pool-card{padding:12px}
+.pool-canvas{width:100%;height:auto;display:block;border-radius:14px;touch-action:none;cursor:crosshair;background:#5b3413}
+.pool-controls{display:flex;gap:14px;align-items:center;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.pool-controls input[type=range]{width:170px;accent-color:var(--gold)}
