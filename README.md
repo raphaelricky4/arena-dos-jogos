@@ -1,9 +1,10 @@
 # 👑 Arena dos Jogos — versão site público
 
 Plataforma gratuita de jogos online valendo **pontos** (sem dinheiro, sem carteira,
-sem apostas): **jogo da velha, damas, dominó, xadrez, ludo e bingo**, com salas
-online, pareamento rápido, ranking, histórico e **link de convite de verdade** —
-quem abre o link cai direto na partida.
+sem apostas): **jogo da velha, damas, dominó, xadrez, ludo, bingo** e as novas
+categorias **CARTAS** e **SINUCA** (Fase 1), com salas online, pareamento rápido,
+ranking, histórico e **link de convite de verdade** — quem abre o link cai direto
+na partida.
 
 ## Como funciona
 
@@ -126,6 +127,54 @@ quem abre o link cai direto na partida.
   demais pedem revanche e aguardam), com cartelas novas e placar da
   sessão. Quem sair no meio sai da sala e o jogo continua; se o
   anfitrião sair, o próximo jogador assume.
+- **Categorias CARTAS e SINUCA (Fase 1):** a tela inicial tem cards grandes
+  **CARTAS** e **SINUCA**. Cada categoria abre sua própria tela com todos os
+  jogos em cards (nome, descrição e botão JOGAR). Jogáveis de verdade nesta
+  fase: **Truco Paulista, Pife, Blackjack (21), Paciência Klondike** e
+  **Sinuca Bola 8**. Os demais aparecem como **"Em breve"** (sem fingir que
+  funcionam): Truco Mineiro, Truco Gaudério, Poker Texas Hold'em, Poker
+  Omaha, Poker 5 Card Draw, Buraco Aberto/Fechado/STBL, Cacheta, Canastra,
+  Sueca, Copas, Escopa, Paciência Spider, FreeCell, Sinuca Bola 9, Sinuca
+  Brasileira, Snooker, Mata-mata, Desafio individual e Sinuca em duplas.
+  A arquitetura é modular (`lib/cards-pool.js`): novos jogos entram como um
+  motor novo + card no catálogo, sem reconstruir a plataforma. Mãos de cartas
+  são escondidas no servidor (só a sua mão e a quantidade dos outros).
+- **Truco Paulista:** dupla 2x2 (parceiros de frente, 1+3 contra 2+4), salas
+  com convite, salas abertas, jogo rápido e computador completando a mesa
+  (contra o computador: você + parceiro bot contra 2 bots). Baralho de 40
+  cartas, 3 por jogador, vira define as manilhas (paus > copas > espadas >
+  ouros), vazas com canga, pedir truco/seis/nove/doze com aceitar, correr ou
+  aumentar (quem responde é o próximo adversário), placar até 12 e revanche
+  na mesma sala (anfitrião decide). Simplificação documentada: na **mão de
+  onze** (uma ou as duas duplas com 11) a mão vale 3 e não pode pedir truco.
+  Quem sair no meio é substituído pelo computador.
+- **Blackjack (21):** contra a banca (computador). Aposta em **fichas de
+  pontos da sessão** (saldo inicial 500; apostas de 10/25/50/100; sem
+  dinheiro e sem carteira), pedir/parar/dobrar, banca para em todo 17,
+  blackjack natural paga 3:2 nas fichas, saldo mantido na revanche (se zerar,
+  volta a 500). A carta fechada da banca só é revelada no fim da mão.
+- **Pife:** 2 a 4 jogadores (salas/convite/completar com computador), 9
+  cartas, comprar do monte ou do descarte e descartar. Bate quem descartar e
+  ficar com 9 cartas em **3 jogos**: trinca (mesmo valor, naipes diferentes)
+  ou sequência do mesmo naipe (Ás vale A-2-3 ou Q-K-A). Sem coringa. Batida
+  inválida é recusada pelo servidor; no fim as mãos são reveladas. Quem sair
+  é substituído pelo computador.
+- **Paciência Klondike:** solo, comprar 1 carta do monte (recicla o descarte),
+  tableau alternando cores em ordem decrescente, fundações por naipe do Ás ao
+  Rei, só Rei em coluna vazia, desfazer, novo jogo, contador de movimentos e
+  tempo. Vitória registrada nos pontos/histórico.
+- **Sinuca Bola 8:** mesa completa com caçapas, bolas numeradas (lisas e
+  listadas), taco com direção (arrastar/tocar na mesa) e força (controle
+  deslizante), **física determinística no servidor** (colisão entre bolas,
+  tabelas e atrito) — os dois aparelhos animam os mesmos quadros da tacada,
+  então veem o mesmo resultado. Online 1x1 com convite e contra o computador
+  (mira simples). Regras simplificadas documentadas na tela: mesa aberta até
+  a 1ª bola encaçapada definir lisas/listadas; encaçapar do seu grupo
+  continua a vez; falta (branca cair, não acertar nenhuma bola ou acertar
+  primeiro bola do adversário/8 antes da hora) passa a vez e dá **bola na
+  mão** ao adversário (coloca a branca onde quiser); bola 8 só por último
+  (antes da hora ou junto com a branca perde; na saída, a 8 volta para a
+  mesa); sem anunciar caçapa. Revanche na mesma sala.
 - Todos os jogos também têm modo **contra o computador** (nível simples).
 
 ## Testar no seu computador
@@ -140,7 +189,7 @@ npm start
 Abra `http://localhost:3000`, crie seu perfil, crie uma sala e abra o link de
 convite numa janela anônima (ou outro navegador) para simular o convidado.
 
-Para rodar os testes automáticos (dois jogadores, os 6 jogos):
+Para rodar os testes automáticos (jogos clássicos + Fase 1 CARTAS/SINUCA):
 
 ```bash
 npm test
@@ -208,7 +257,8 @@ hospedagem, adicione o domínio personalizado. A hospedagem mostra um registro
 ```
 arena-dos-jogos-publica/
 ├── server.js          # servidor web + API + banco SQLite
-├── lib/engine.js      # regras dos 6 jogos (validação no servidor)
+├── lib/engine.js      # regras dos jogos clássicos (validação no servidor)
+├── lib/cards-pool.js  # Fase 1: truco, blackjack, pife, klondike, sinuca bola 8
 ├── public/
 │   ├── index.html     # página do site
 │   ├── style.css      # visual preto / verde neon / dourado

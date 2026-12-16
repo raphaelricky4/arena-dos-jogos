@@ -19,9 +19,14 @@ const REMATCH_ACCEPT_MS = Number(process.env.REMATCH_ACCEPT_MS) || 60 * 1000; //
 const BINGO_MAX_PLAYERS = 10;       // bingo: vários jogadores na mesma sala
 const LUDO_MAX_PLAYERS = 4;         // ludo clássico: até 4 jogadores
 const DOMINO_MAX_PLAYERS = 4;       // dominó clássico: até 4 jogadores (individual ou dupla 2x2)
+const TRUCO_MAX_PLAYERS = 4;        // truco paulista: dupla 2x2
+const PIFE_MAX_PLAYERS = 4;         // pife: 2 a 4 jogadores
 const maxPlayersFor = (game) => game === 'bingo' ? BINGO_MAX_PLAYERS
-  : game === 'ludo' ? LUDO_MAX_PLAYERS : game === 'domino' ? DOMINO_MAX_PLAYERS : 2;
-const isMulti = (game) => game === 'bingo' || game === 'ludo' || game === 'domino'; // sala de espera + anfitrião começa/decide revanche
+  : game === 'ludo' ? LUDO_MAX_PLAYERS : game === 'domino' ? DOMINO_MAX_PLAYERS
+  : game === 'truco' ? TRUCO_MAX_PLAYERS : game === 'pife' ? PIFE_MAX_PLAYERS
+  : (game === 'blackjack' || game === 'klondike') ? 1 : 2;
+const isMulti = (game) => ['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(game); // sala de espera + anfitrião começa/decide revanche
+const isSolo = (game) => game === 'blackjack' || game === 'klondike'; // contra a banca / paciência solo
 const isBotId = (id) => !!id && String(id).startsWith('BOT');
 const BINGO_DRAW_MS = Number(process.env.BINGO_DRAW_MS) || 2000; // bolinha sorteia sozinha a cada 2s (um pouco mais rápido, ainda dá p/ marcar)
 const LUDO_BOT_STEP_MS = Number(process.env.LUDO_BOT_STEP_MS) || 1400; // ludo: computador joga uma ação por vez, p/ todos verem o dado
@@ -147,7 +152,7 @@ function awardPoints(room, state) {
     else if (state.winningSeats ? state.winningSeats.includes(seat) : state.winner === seat) { pts = winPts; col = 'wins'; }
     db.prepare(`UPDATE players SET points = points + ?, ${col} = ${col} + 1 WHERE id = ?`).run(pts, id);
   });
-  room.winner_id = state.draw ? null : seats[state.winner];
+  room.winner_id = state.draw ? null : (seats[state.winner] ?? 'BOT'); // blackjack: banca vence sem assento
 }
 // Sessão = sequência de rodadas na mesma sala. Empate não encerra a sessão:
 // registra pontos/histórico da rodada e agenda a próxima rodada automática.
@@ -168,10 +173,12 @@ function newRoundState(room, round, session, lastResult, playerIds, options) {
   state.round = round;
   state.session = session || { wins: Array(ids ? ids.length : 2).fill(0), draws: 0 };
   state.lastResult = lastResult || null;
-  // Quem começa alterna a cada rodada (xadrez: brancas sempre começam; bingo não tem vez).
+  // Quem começa alterna a cada rodada (xadrez: brancas sempre começam; bingo não tem vez;
+  // blackjack/paciência são solo; truco/pife/sinuca o motor já define pela rodada).
   if (room.game === 'ludo') state.turn = (round - 1) % state.pawns.length;
   else if (room.game === 'domino') state.turn = (round - 1) % state.hands.length;
-  else if (room.game !== 'xadrez' && room.game !== 'bingo') state.turn = (round - 1) % 2;
+  else if (isSolo(room.game)) state.turn = 0;
+  else if (!['xadrez', 'bingo', 'truco', 'pife', 'sinuca8'].includes(room.game)) state.turn = (round - 1) % 2;
   if (lastResult?.draw)
     state.message = `Empate na rodada ${lastResult.round}! Rodada ${round} começou — joguem de novo.`;
   else if (lastResult)
@@ -234,6 +241,7 @@ function expireRematch(room) {
   const state = JSON.parse(room.state);
   if (!state.finished || state.draw || !state.rematch || state.rematch.expired) return false;
   if (isMulti(room.game) ? state.rematch.hostAccepted
+      : isSolo(room.game) ? state.rematch.accepts[0]
       : (state.rematch.accepts[0] && state.rematch.accepts[1])) return false;
   if (now() < state.rematch.deadline) return false;
   state.rematch.expired = true;
@@ -255,7 +263,9 @@ function advanceRematch(room, force = false) {
   } else {
     const r = state.rematch;
     if (!r || r.expired || r.declinedBy !== null) return false;
-    if (isMulti(room.game) ? !r.hostAccepted : !(r.accepts[0] && r.accepts[1])) return false;
+    if (isMulti(room.game) ? !r.hostAccepted
+        : isSolo(room.game) ? !r.accepts[0]
+        : !(r.accepts[0] && r.accepts[1])) return false;
   }
   if (isMulti(room.game) && bingoActiveCount(state) < 2) {
     room.status = 'finished'; saveRoom(room); return false;
@@ -263,13 +273,16 @@ function advanceRematch(room, force = false) {
   const round = (state.round || 1) + 1;
   const next = newRoundState(room, round, sessionOf(state),
     { draw: !!state.draw, winner: state.winner, round: state.round || 1 }, state.playerIds,
-    { teamMode: !!state.teamMode }); // revanche com as mesmas duplas
+    { teamMode: !!state.teamMode, // revanche com as mesmas duplas
+      dealer: (round - 1) % 4, breaker: (round - 1) % 2,
+      balance: room.game === 'blackjack' ? (state.balance < 10 ? 500 : state.balance) : undefined });
   if (state.active) {
     next.active = state.active.slice(); // quem saiu continua fora
     if (room.game === 'ludo')
       while (next.active[next.turn] === false) next.turn = engine.ludo.nextActive(next, next.turn);
     if (room.game === 'domino')
       while (next.active[next.turn] === false) next.turn = engine.domino.nextActive(next, next.turn);
+    // Truco/pife: quem saiu é substituído pelo computador na revanche.
   }
   room.state = JSON.stringify(next);
   room.points_awarded = 0;
@@ -308,7 +321,8 @@ function runBot(room) {
   if (room.game === 'bingo') return; // sorteio automático + grito do bot: tickBingo
   if (room.game === 'ludo') return tickLudo(room, true); // uma ação, p/ ver o dado
   const ids = state.playerIds || [room.host_id, room.guest_id];
-  const isBotSeat = (seat) => isBotId(ids[seat]) || (room.mode === 'bot' && seat === 1);
+  const isBotSeat = (seat) => isBotId(ids[seat]) || (room.mode === 'bot' && seat === 1)
+    || (['truco', 'pife'].includes(room.game) && state.active && state.active[seat] === false);
   if (!ids.some((_, seat) => isBotSeat(seat))) return;
   let guard = 0;
   while (!state.finished && isBotSeat(state.turn) && guard++ < 300) {
@@ -358,6 +372,9 @@ function roomView(room, playerId) {
       ? engine.bingo.marked(state, r.seat).filter(Boolean).length : null,
     tileCount: state && room.game === 'domino' && state.hands?.[r.seat]
       ? state.hands[r.seat].length : null,
+    cardCount: state && ['truco', 'pife'].includes(room.game) && state.hands?.[r.seat]
+      ? state.hands[r.seat].length : null,
+    team: room.game === 'truco' ? r.seat % 2 : null,
     sessionWins: state?.session?.wins?.[r.seat] || 0,
   }));
   return {
@@ -444,7 +461,9 @@ async function api(req, res, pathname) {
     }) });
   }
   if (pathname === '/api/rooms' && req.method === 'POST') {
-    const game = body.game, league = body.league || 'Bronze', mode = body.mode || 'online';
+    const game = body.game, league = body.league || 'Bronze';
+    let mode = body.mode || 'online';
+    if (isSolo(game)) mode = 'bot'; // blackjack (banca) e paciência são solo
     if (!engine.GAMES.includes(game)) return send(res, 400, { error: 'Jogo inválido.' });
     if (!engine.LEAGUES[league]) return send(res, 400, { error: 'Liga inválida.' });
     if (!['online', 'bot', 'quick'].includes(mode)) return send(res, 400, { error: 'Modo inválido.' });
@@ -476,11 +495,14 @@ async function api(req, res, pathname) {
     const room = {
       code, game, league, mode: mode === 'quick' ? 'online' : mode,
       status: mode === 'bot' ? 'playing' : 'waiting',
-      host_id: me.id, guest_id: mode === 'bot' ? 'BOT' : null,
+      host_id: me.id, guest_id: mode === 'bot' && !isSolo(game) ? 'BOT' : null,
       state: mode === 'bot' ? JSON.stringify(newRoundState({ game, code }, 1, null, null,
         game === 'bingo' ? [me.id, 'BOT']
         : game === 'ludo' ? [me.id, 'BOT', 'BOT2', 'BOT3'] // você + 3 computadores
         : game === 'domino' ? [me.id, 'BOT'] // você + computador
+        : game === 'truco' ? [me.id, 'BOT', 'BOT2', 'BOT3'] // você + parceiro bot contra 2 bots
+        : game === 'pife' ? [me.id, 'BOT', 'BOT2', 'BOT3'] // mesa de 4 com computadores
+        : isSolo(game) ? [me.id]
         : null)) : null,
       winner_id: null, points_awarded: 0,
       created_at: now(), updated_at: now(), host_seen: now(), guest_seen: mode === 'bot' ? now() : null,
@@ -492,8 +514,9 @@ async function api(req, res, pathname) {
     if (isMulti(game)) {
       addRoomPlayer(room, me.id);
       if (mode === 'bot' && (game === 'bingo' || game === 'domino')) addRoomPlayer(room, 'BOT');
-      if (mode === 'bot' && game === 'ludo') ['BOT', 'BOT2', 'BOT3'].forEach((id) => addRoomPlayer(room, id));
+      if (mode === 'bot' && ['ludo', 'truco', 'pife'].includes(game)) ['BOT', 'BOT2', 'BOT3'].forEach((id) => addRoomPlayer(room, id));
     }
+    if (mode === 'bot') { runBot(room); saveRoom(room); }
     return send(res, 201, roomView(room, me.id));
   }
 
@@ -515,7 +538,7 @@ async function api(req, res, pathname) {
       if (room.status === 'expired') return send(res, 410, { error: 'Este convite expirou. Peça uma sala nova.' });
       if (isMulti(room.game)) {
         if (room.status !== 'waiting')
-          return send(res, 409, { error: `Este ${room.game === 'ludo' ? 'ludo' : room.game === 'domino' ? 'dominó' : 'bingo'} já começou. Peça uma sala nova ou entre numa sala aberta.` });
+          return send(res, 409, { error: `Este jogo já começou. Peça uma sala nova ou entre numa sala aberta.` });
         const count = roomPlayers(room).filter((r) => !r.left).length;
         if (count >= maxPlayersFor(room.game))
           return send(res, 409, { error: `Sala cheia (${maxPlayersFor(room.game)}/${maxPlayersFor(room.game)}).` });
@@ -533,18 +556,20 @@ async function api(req, res, pathname) {
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'start' && req.method === 'POST') {
-      const label = room.game === 'ludo' ? 'ludo' : room.game === 'domino' ? 'dominó' : 'bingo';
-      if (!isMulti(room.game)) return send(res, 400, { error: 'Só bingo, ludo e dominó precisam do anfitrião começar.' });
+      const label = { ludo: 'ludo', domino: 'dominó', bingo: 'bingo', truco: 'truco', pife: 'pife' }[room.game] || room.game;
+      if (!isMulti(room.game)) return send(res, 400, { error: 'Este jogo não precisa do anfitrião começar.' });
       if (seat < 0) return send(res, 403, { error: 'Você não está nesta sala.' });
       if (room.host_id !== me.id) return send(res, 403, { error: `Só o anfitrião pode começar o ${label}.` });
       if (room.status !== 'waiting') return send(res, 409, { error: `Este ${label} já começou.` });
       const ids = roomPlayers(room).filter((r) => !r.left).map((r) => r.player_id);
       // Dominó em dupla (2x2) precisa de 4: o computador completa a mesa.
       const teamMode = room.game === 'domino' && !!body.teamMode;
-      if (ids.length < 2 && !((room.game === 'ludo' || room.game === 'domino') && (body.fillBots || teamMode)))
+      // Truco é sempre 2x2: o computador completa a mesa até 4.
+      const fillBots = !!body.fillBots || teamMode || room.game === 'truco';
+      if (ids.length < 2 && !(['ludo', 'domino', 'truco', 'pife'].includes(room.game) && fillBots))
         return send(res, 400, { error: `Chame pelo menos mais 1 jogador para começar o ${label}.` });
-      // Ludo/dominó: anfitrião pode completar a mesa até 4 com o computador.
-      if ((room.game === 'ludo' || room.game === 'domino') && (body.fillBots || teamMode)) {
+      // Ludo/dominó/truco/pife: anfitrião pode completar a mesa até 4 com o computador.
+      if (['ludo', 'domino', 'truco', 'pife'].includes(room.game) && fillBots) {
         let botNo = 1;
         while (ids.length < maxPlayersFor(room.game)) {
           const botId = botNo === 1 ? 'BOT' : `BOT${botNo}`;
@@ -559,7 +584,11 @@ async function api(req, res, pathname) {
         .run(i, room.code, id));
       room.status = 'playing';
       const started = newRoundState(room, 1, null, null, ids, { teamMode });
-      started.message = room.game === 'ludo'
+      started.message = room.game === 'truco'
+        ? `Truco paulista começou! ${playerName(ids[0])} + ${playerName(ids[2])} contra ${playerName(ids[1])} + ${playerName(ids[3])}. ${started.message}`
+        : room.game === 'pife'
+        ? `Pife começou com ${ids.length} jogadores! Compre e descarte; bata com 3 jogos.`
+        : room.game === 'ludo'
         ? `Ludo começou com ${ids.length} jogadores! ${playerName(ids[0])} (vermelho) rola o dado.`
         : room.game === 'domino'
         ? (teamMode
@@ -688,7 +717,8 @@ async function api(req, res, pathname) {
         }
         if (room.game === 'domino' && !st.finished && st.turn === seat)
           st.turn = engine.domino.nextActive(st, seat);
-        st.message = `${playerName(me.id)} saiu do ${room.game === 'ludo' ? 'ludo' : room.game === 'domino' ? 'dominó' : 'bingo'}.`;
+        // Truco/pife: quem saiu é substituído pelo computador (a mesa não trava).
+        st.message = `${playerName(me.id)} saiu${['truco', 'pife'].includes(room.game) ? ' e o computador assumiu o lugar dele(a)' : ''}.`;
         room.state = JSON.stringify(st);
         saveRoom(room);
         runBot(room); // se a vez caiu num computador, ele joga
