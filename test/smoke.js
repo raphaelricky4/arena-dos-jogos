@@ -219,6 +219,58 @@ async function main() {
 
     await playGame('damas', host, guest, 400);
     await playGame('domino', host, guest, 300);
+
+    // ---- Dominó clássico: cadeia em cobra, compra/passe, batida/tranca ----
+    // Layout da mesa (função pura do cliente): cadeia longa dobra nas pontas
+    // sem sobrepor pedras e sem sair da largura da mesa.
+    const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    const layoutSrc = appJs.match(/function dominoLayout[\s\S]*?\n}\nconst PIP_POS/);
+    check('dominó: layout da cadeia existe no cliente', !!layoutSrc);
+    const dominoLayout = eval(`(${layoutSrc[0].replace(/\nconst PIP_POS$/, '')})`);
+    const longChain = [[6,6],[6,5],[5,5],[5,4],[4,4],[4,3],[3,3],[3,2],[2,2],[2,1],[1,1],[1,0],[0,0],[0,6],[6,4],[4,2],[2,0],[0,5],[5,3],[3,1]];
+    const placed = dominoLayout(longChain);
+    const overlap = placed.some((a, i) => placed.some((b, j) => j > i
+      && Math.abs(a.cx - b.cx) * 2 < a.w + b.w - 0.02 && Math.abs(a.cy - b.cy) * 2 < a.h + b.h - 0.02));
+    check('dominó: cadeia longa dobra (curvas de 90°) sem sobrepor pedras',
+      placed.length === longChain.length && placed.some((p) => p.corner) && !overlap);
+    check('dominó: cadeia cabe na mesa (sem rolagem horizontal)',
+      placed.every((p) => p.cx - p.w / 2 >= -0.01 && p.cx + p.w / 2 <= 12.51));
+    check('dominó: carroças ficam em pé atravessadas',
+      placed.filter((p) => p.tile[0] === p.tile[1]).every((p) => p.vert));
+
+    // Partida completa contra o computador: compra do monte, passa quando o
+    // monte acaba, bate ou tranca, com contagem e mão revelada no fim.
+    const domPlayer = (await call('POST', '/api/players', null, { name: 'DominoBot' })).data;
+    const domRoom = await call('POST', '/api/rooms', domPlayer.token, { game: 'domino', league: 'Bronze', mode: 'bot' });
+    let dv = domRoom.data, dGuard = 0, sawDraw = false, sawPass = false, handHidden = true;
+    while (dv.status === 'playing' && dGuard++ < 400) {
+      if (dv.state?.finished && dv.state.draw) {
+        dv = (await call('POST', `/api/rooms/${dv.code}/rematch`, domPlayer.token, {})).data;
+        continue;
+      }
+      if (dv.state?.finished) break;
+      if (dv.state.hands[1].length) handHidden = false; // mão do bot escondida
+      const moves = dv.state.legalMoves;
+      if (!moves.length) break;
+      if (moves.some((m) => m.action === 'draw')) sawDraw = true;
+      if (moves.some((m) => m.action === 'pass')) sawPass = true;
+      const res = await call('POST', `/api/rooms/${dv.code}/move`, domPlayer.token, { move: moves[0] });
+      if (res.status !== 200) { check('dominó: jogada legal aceita', false, res.data.error); break; }
+      dv = res.data;
+    }
+    check('dominó contra o computador: rodada terminou (batida ou tranca)',
+      dv.status === 'playing' && dv.state.finished && !!dv.state.rematch,
+      `compras=${sawDraw} passes=${sawPass} cadeia=${dv.state.chain.length}`);
+    check('dominó: mão do adversário escondida durante a rodada', handHidden);
+    const domSums = dv.state.hands.map((h) => h.reduce((a, t) => a + t[0] + t[1], 0));
+    check('dominó: contagem de pontos na mão confere e mão é revelada no fim',
+      JSON.stringify(domSums) === JSON.stringify(dv.state.sums)
+      && dv.state.hands[1].length === dv.state.opponentCount,
+      `pontos na mão ${domSums.join(' × ')}`);
+    const domAgain = await call('POST', `/api/rooms/${dv.code}/rematch`, domPlayer.token, {});
+    check('dominó: revanche continua na mesma partida',
+      domAgain.data.code === dv.code && domAgain.data.state.round === dv.state.round + 1
+      && !domAgain.data.state.finished && domAgain.data.state.chain.length <= 1);
     await playGame('xadrez', host, guest, 120);
     await playGame('ludo', host, guest, 1500);
 
