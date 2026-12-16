@@ -74,12 +74,14 @@ quem abre o link cai direto na partida.
   aperta **"Começar o ludo"** com pelo menos 2 jogadores; na sala de
   espera aparece a cor de cada um. Se forem menos de 4, o anfitrião pode
   marcar **"Completar a mesa até 4 com o computador"**. Jogar sozinho no
-  lobby monta a mesa com você + 3 computadores. Regras: sair da base só
-  com 6, dado rolado no servidor, peões que podem andar brilham e são
-  tocáveis, captura volta todos os adversários da casa para a base
-  (casa ★ é segura), corredor final da própria cor e centro só com
-  número exato; turno extra ao tirar 6, capturar ou levar um peão ao
-  centro; três 6 seguidos perde a vez. Vence quem levar os 4 peões ao
+  lobby monta a mesa com você + 3 computadores. Regras: sair da base
+  com **1 ou 6** (só o 6 dá turno extra; tirar 1 não dá), dado rolado
+  no servidor, peões grandes em formato de pino, com brilho, sombra e
+  número visível; os que podem andar pulsam com destaque dourado, são
+  tocáveis e andam casa por casa em animação. Captura volta todos os
+  adversários da casa para a base (casa ★ é segura), corredor final da
+  própria cor e centro só com número exato; turno extra ao tirar 6,
+  capturar ou levar um peão ao centro; três 6 seguidos perde a vez. Vence quem levar os 4 peões ao
   centro; a tela mostra de quem é a vez, o placar (peões no centro) e a
   ordem de chegada. No fim, **"Jogar novamente" continua na mesma
   sala** com os mesmos jogadores (quem decide é o anfitrião, como no
