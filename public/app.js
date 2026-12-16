@@ -23,6 +23,9 @@ let room = null;
 let pollTimer = null;
 let selFrom = null;
 let selTile = null;
+let bingoAutoMark = true; // marcação automática da cartela (dá pra desligar e marcar na mão)
+let bingoManual = new Set();
+let bingoManualKey = null;
 let pendingCode = (location.pathname.match(/^\/sala\/([A-Za-z0-9]{4,8})/) || [])[1]?.toUpperCase() || null;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -188,15 +191,17 @@ async function renderLobby() {
     </div>
     <div class="card">
       <button class="btn" onclick="createRoom('quick')">⚡ Jogo Rápido Online</button>
-      <p class="muted center" style="font-size:.9rem">Procuramos um adversário na mesma liga. Se não houver ninguém, você aguarda na sala.</p>
-      <button class="btn-outline" onclick="createRoom('online')">🔗 Criar sala e convidar amigo</button>
+      <p class="muted center" style="font-size:.9rem">${selGame === 'bingo'
+        ? 'Você entra numa sala de bingo aberta (até 10 jogadores) ou cria uma e aguarda a galera. A bolinha sorteia sozinha!'
+        : 'Procuramos um adversário na mesma liga. Se não houver ninguém, você aguarda na sala.'}</p>
+      <button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : '🔗 Criar sala e convidar amigo'}</button>
       <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">🤖 Jogar contra o computador</button></div>
     </div>
     <div class="card">
       <h3>Salas abertas de ${GAMES[selGame].name}</h3>
       ${open.length ? open.map((r) => `
         <div class="room-row">
-          <div><strong>${esc(r.hostName)}</strong><br><span class="muted">Liga ${r.league} · código ${r.code}</span></div>
+          <div><strong>${esc(r.hostName)}</strong><br><span class="muted">Liga ${r.league} · código ${r.code}${r.game === 'bingo' ? ` · 👥 ${r.playerCount}/${r.maxPlayers} jogadores` : ''}</span></div>
           <button class="btn btn-sm" onclick="joinRoom('${r.code}')">Entrar</button>
         </div>`).join('') : '<p class="muted">Nenhuma sala aberta agora. Crie uma e convide um amigo pelo link!</p>'}
     </div>
@@ -241,12 +246,8 @@ async function pollRoom() {
     if (awardKey && awardKey !== lastAwardedKey) { lastAwardedKey = awardKey; refreshMe(); }
     // Rodada encerrada: re-renderiza a cada poll p/ andar as contagens
     // (nova rodada do empate e prazo de aceite da revanche).
-    if (changed || room.state?.finished) renderRoom(false);
-    // Bingo contra o computador: sorteio automático ritmado.
-    if (room.mode === 'bot' && room.game === 'bingo' && room.status === 'playing' && !room.state?.finished
-        && Date.now() - (room.state.lastDrawAt || 0) > 2800) {
-      sendMove({ action: 'draw' }, true);
-    }
+    if (changed || room.state?.finished || room.game === 'bingo') renderRoom(false);
+    // Bingo: a bolinha sorteia sozinha no servidor — nada a apertar aqui.
   } catch { /* rede oscilou: tenta no próximo ciclo */ }
 }
 async function sendMove(move, silent = false) {
@@ -259,9 +260,14 @@ async function sendMove(move, silent = false) {
 }
 window.sendMove = sendMove;
 window.resign = async () => {
-  if (!confirm('Desistir desta partida?')) return;
-  try { room = await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} }); renderRoom(false); refreshMe(); }
-  catch (e) { toast(e.message); }
+  const bingoMulti = room.game === 'bingo' && room.mode === 'online';
+  if (!confirm(bingoMulti ? 'Sair desta sala de bingo? O jogo continua para os outros.' : 'Desistir desta partida?')) return;
+  try {
+    room = await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} });
+    refreshMe();
+    if (bingoMulti) return go('home');
+    renderRoom(false);
+  } catch (e) { toast(e.message); }
 };
 window.rematchNow = async () => {
   try { room = await api(`/api/rooms/${room.code}/rematch`, { method: 'POST', body: {} }); selFrom = selTile = null; renderRoom(false); }
@@ -279,13 +285,27 @@ window.findOpponent = async () => {
   await declineSession();
   createRoom('quick');
 };
+window.startBingo = async () => {
+  try { room = await api(`/api/rooms/${room.code}/start`, { method: 'POST', body: {} }); renderRoom(false); }
+  catch (e) { toast(e.message); }
+};
+window.bingoControl = (action, speed) => sendMove({ action, speed });
+window.toggleBingoMark = () => { bingoAutoMark = !bingoAutoMark; renderRoom(false); };
+window.bingoCell = (n) => {
+  if (bingoAutoMark || !n) return;
+  if (!room.state.drawn.includes(n)) return toast('Essa bola ainda não saiu!');
+  if (bingoManual.has(n)) bingoManual.delete(n); else bingoManual.add(n);
+  renderRoom(false);
+};
 window.claimAbandon = async () => {
   try { room = await api(`/api/rooms/${room.code}/claim-abandon`, { method: 'POST', body: {} }); renderRoom(false); refreshMe(); }
   catch (e) { toast(e.message); }
 };
 window.shareInvite = async () => {
   const url = `${location.origin}/sala/${room.code}`;
-  const text = `Vem jogar ${GAMES[room.game].name} comigo na Arena dos Jogos! Liga ${room.league} (vitória vale ${room.winPoints} pontos). É só abrir o link que você cai direto na partida: ${url}`;
+  const text = room.game === 'bingo'
+    ? `Vem jogar Bingo comigo na Arena dos Jogos! Sala para até 10 jogadores, liga ${room.league} (vitória vale ${room.winPoints} pontos) e a bolinha sorteia sozinha. Abre o link e cai direto na sala: ${url}`
+    : `Vem jogar ${GAMES[room.game].name} comigo na Arena dos Jogos! Liga ${room.league} (vitória vale ${room.winPoints} pontos). É só abrir o link que você cai direto na partida: ${url}`;
   if (navigator.share) { try { await navigator.share({ title: 'Arena dos Jogos', text, url }); return; } catch {} }
   try { await navigator.clipboard.writeText(text); toast('Convite copiado! Cole onde quiser.'); }
   catch { prompt('Copie o link do convite:', url); }
@@ -299,13 +319,44 @@ function sessionLine() {
   if (!s) return '';
   const ses = s.session || { wins: [0, 0], draws: 0 };
   const round = s.round || 1;
-  if (round <= 1 && !ses.draws && !ses.wins[0] && !ses.wins[1]) return '';
+  if (round <= 1 && !ses.draws && !ses.wins.some((w) => w)) return '';
+  if (room.game === 'bingo') {
+    const placar = (room.players || []).map((pl) => `${esc(pl.name)} ${ses.wins[pl.seat] || 0}`).join(' · ');
+    return `<div class="center muted" style="font-weight:800">
+      Rodada ${round} · Placar da sessão: ${placar}
+      ${ses.draws ? `· ${ses.draws} empate${ses.draws > 1 ? 's' : ''}` : ''}
+    </div>`;
+  }
   return `<div class="center muted" style="font-weight:800">
     Rodada ${round} · Placar da sessão: ${esc(room.hostName || '—')} ${ses.wins[0]} × ${ses.wins[1]} ${esc(room.guestName || '—')}
     ${ses.draws ? `· ${ses.draws} empate${ses.draws > 1 ? 's' : ''}` : ''}
   </div>`;
 }
+function bingoPlayersHeader() {
+  const s = room.state;
+  const chips = (room.players || []).map((pl) => `
+    <div class="player-box" style="padding:8px 4px;${pl.left ? 'opacity:.45' : ''}">
+      <div class="avatar" style="margin:0 auto;width:36px;height:36px;font-size:1rem">${esc((pl.name || '?')[0].toUpperCase())}</div>
+      <strong style="font-size:.9rem">${esc(pl.name)}</strong>
+      ${pl.isHost ? '<br><span class="gold" style="font-size:.78rem;font-weight:900">👑 anfitrião</span>' : ''}
+      ${pl.isMe ? '<br><span class="muted" style="font-size:.78rem">(você)</span>' : ''}
+      ${pl.left ? '<br><span class="muted" style="font-size:.78rem">saiu</span>' : ''}
+      ${s && pl.markedCount !== null && pl.markedCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">${pl.markedCount}/25 marcados</span>` : ''}
+    </div>`).join('');
+  return `
+    <div class="center muted" style="font-weight:900">👥 ${room.playerCount}/${room.maxPlayers} jogadores</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin-top:8px">${chips}</div>
+    ${sessionLine()}
+    <div class="center mt">
+      ${room.status === 'waiting' ? '<span class="turn-pill wait-pill">● Sala de espera do bingo</span>'
+        : s?.finished ? ''
+        : s?.paused ? '<span class="turn-pill wait-pill">⏸️ Sorteio pausado pelo anfitrião</span>'
+        : '<span class="turn-pill">🎱 A bolinha sorteia sozinha!</span>'}
+      ${s?.message ? `<div class="gold mt" style="font-weight:800">${esc(s.message)}</div>` : ''}
+    </div>`;
+}
 function playersHeader() {
+  if (room.game === 'bingo') return bingoPlayersHeader();
   const s = room.state;
   const myTurn = s && !s.finished && room.game !== 'bingo' && s.turn === room.seat;
   const box = (name, seat) => `
@@ -330,7 +381,34 @@ function renderRoom(scrollTop = true) {
   if (!room) return go('home');
   const s = room.state;
   let body = '';
-  if (room.status === 'waiting') {
+  if (!s && (room.status === 'finished' || room.status === 'expired' || room.status === 'abandoned')) {
+    body = `<div class="card center">
+      <div class="big">🚪</div>
+      <h2>Sala encerrada</h2>
+      <p class="muted">${room.status === 'expired' ? 'Esta sala expirou. Crie uma nova e convide de novo!' : 'O anfitrião cancelou esta sala.'}</p>
+      <button class="btn mt" onclick="go('lobby')">Voltar aos jogos</button>
+    </div>`;
+  } else if (room.status === 'waiting' && room.game === 'bingo') {
+    body = `
+      <div class="card center" style="border-color:var(--gold)">
+        <div class="muted" style="letter-spacing:.25em;font-weight:800">SALA DE BINGO · CÓDIGO</div>
+        <div class="code-big">${room.code}</div>
+        <p class="muted">Cabem <strong style="color:var(--text)">até ${room.maxPlayers} jogadores</strong> nesta sala.
+        Mande o <strong style="color:var(--text)">link de convite</strong>: quem abrir cai direto aqui — só escolhe o nome e entra.</p>
+        <p style="font-weight:900">👥 Já estão na sala (${room.playerCount}/${room.maxPlayers}):
+          ${(room.players || []).filter((pl) => !pl.left).map((pl) => esc(pl.name) + (pl.isHost ? ' 👑' : '')).join(', ')}</p>
+        <button class="btn" onclick="shareInvite()">🔗 Compartilhar convite</button>
+        <div class="mt"><button class="btn-outline" onclick="copyCode()">📋 Copiar código</button></div>
+        ${room.isHost
+          ? `<div class="mt"><button class="btn-gold" ${room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startBingo()">🎱 Começar o bingo</button></div>
+             <p class="muted" style="font-size:.88rem">${room.playerCount < 2
+               ? 'Chame pelo menos mais 1 jogador para começar. (Ou jogue contra o computador no lobby.)'
+               : 'Quando começar, ninguém mais entra nesta rodada e a bolinha sorteia sozinha.'}</p>`
+          : `<p class="gold" style="font-weight:900">⏳ Aguardando o anfitrião (${esc(room.hostName)}) começar o bingo...</p>`}
+        <div class="mt"><button class="btn-outline" onclick="resign()">${room.isHost ? 'Cancelar sala' : 'Sair da sala'}</button></div>
+        <p class="muted" style="font-size:.88rem">A sala de espera expira em 15 minutos sem ninguém entrar.</p>
+      </div>`;
+  } else if (room.status === 'waiting') {
     body = `
       <div class="card center" style="border-color:var(--gold)">
         <div class="muted" style="letter-spacing:.25em;font-weight:800">CÓDIGO DA SALA</div>
@@ -348,7 +426,7 @@ function renderRoom(scrollTop = true) {
       <div class="card victory">
         <div class="big">🤝</div>
         <h2>EMPATE!</h2>
-        <p class="muted">Vocês ganharam 10 pontos cada nesta rodada.</p>
+        <p class="muted">${room.game === 'bingo' ? 'Quem estava jogando ganhou 10 pontos nesta rodada.' : 'Vocês ganharam 10 pontos cada nesta rodada.'}</p>
         ${sessionLine()}
         ${renderBoard(true)}
         <p class="gold" style="font-weight:900">🔁 Nova rodada começando ${secs > 0 ? `em ${secs}s` : 'agora'}... sem sair da partida!</p>
@@ -362,7 +440,19 @@ function renderRoom(scrollTop = true) {
     const oppAccepted = !!r?.accepts?.[1 - room.seat];
     const secsLeft = r ? Math.max(0, Math.ceil((r.deadline - Date.now()) / 1000)) : 0;
     let actions = '';
-    if (room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
+    if (room.game === 'bingo' && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
+      const wantCount = (r.accepts || []).filter(Boolean).length;
+      actions = room.isHost || room.mode === 'bot'
+        ? `<button class="btn mt" onclick="rematchNow()">▶ Jogar novamente</button>
+           <p class="muted">Você é o anfitrião: apertando, a nova rodada começa na mesma sala, com os mesmos jogadores e cartelas novas. Prazo: ${secsLeft}s.</p>
+           <div class="mt"><button class="btn-outline" onclick="leaveSession()">Voltar ao Menu</button></div>`
+        : `${iAccepted
+            ? '<p class="gold" style="font-weight:900">⏳ Você quer revanche! Aguardando o anfitrião começar a nova rodada...</p>'
+            : `<button class="btn mt" onclick="rematchNow()">▶ Quero jogar novamente</button>
+               <p class="muted">A nova rodada começa na mesma sala quando o anfitrião apertar. Prazo: ${secsLeft}s.</p>`}
+           ${wantCount ? `<p class="muted">${wantCount} jogador(es) já pediram revanche.</p>` : ''}
+           <div class="mt"><button class="btn-outline" onclick="leaveSession()">Sair da sala</button></div>`;
+    } else if (room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
       // Revanche na mesma partida: online precisa dos dois aceitarem.
       actions = `
         ${iAccepted && room.mode === 'online'
@@ -378,7 +468,8 @@ function renderRoom(scrollTop = true) {
         <div class="mt"><button class="btn-outline" onclick="leaveSession()">Voltar ao Menu</button></div>`;
     } else {
       const note = r?.expired
-        ? (iAccepted ? 'O adversário não aceitou a revanche em 60 segundos. Sessão encerrada.'
+        ? (room.game === 'bingo' ? 'O anfitrião não começou a revanche em 60 segundos. Sessão encerrada.'
+           : iAccepted ? 'O adversário não aceitou a revanche em 60 segundos. Sessão encerrada.'
                      : 'O prazo da revanche acabou. Sessão encerrada.')
         : r?.declinedBy !== null && r?.declinedBy !== undefined
           ? (r.declinedBy === room.seat ? 'Você saiu da partida. Sessão encerrada.'
@@ -393,7 +484,7 @@ function renderRoom(scrollTop = true) {
     body = `
       <div class="card victory">
         <div class="big">${s.draw ? '🤝' : iWon ? '🏆' : '💪'}</div>
-        <h2>${s.draw ? 'EMPATE!' : iWon ? 'VOCÊ VENCEU!' : 'DERROTA'}</h2>
+        <h2>${s.draw ? 'EMPATE!' : iWon ? 'VOCÊ VENCEU!' : room.game === 'bingo' && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
         <p class="muted">${s.draw ? 'Rodada empatada.' : iWon ? `+${room.winPoints} pontos para você!` : '+5 pontos de participação. A próxima é sua!'}</p>
         ${sessionLine()}
         ${renderBoard(true)}
@@ -402,8 +493,8 @@ function renderRoom(scrollTop = true) {
   } else {
     body = renderBoard(false) + `
       <div class="row mt">
-        <button class="btn-ghost" onclick="resign()">🏳️ Desistir</button>
-        ${room.mode === 'online' ? '<button class="btn-ghost" onclick="claimAbandon()">⏰ Adversário sumiu</button>' : ''}
+        <button class="btn-ghost" onclick="resign()">${room.game === 'bingo' && room.mode === 'online' ? '🚪 Sair da sala' : '🏳️ Desistir'}</button>
+        ${room.mode === 'online' && room.game !== 'bingo' ? '<button class="btn-ghost" onclick="claimAbandon()">⏰ Adversário sumiu</button>' : ''}
       </div>`;
   }
   $app.innerHTML = `
@@ -606,27 +697,65 @@ function boardLudo(s, finished) {
   </div>`;
 }
 
-// --- Bingo
-function boardBingo(s, finished) {
+// --- Bingo (vários jogadores, bolinha sorteando sozinha)
+function bingoCardHtml(card, marked, clickable = false) {
   const heads = ['B', 'I', 'N', 'G', 'O'];
+  return `<div class="bingo-card">
+    ${heads.map((h) => `<div class="cell head">${h}</div>`).join('')}
+    ${card.map((n, i) => `<div class="cell ${marked[i] ? 'marked' : ''}" ${clickable ? `onclick="bingoCell(${n})"` : ''}>${n === 0 ? '★' : n}</div>`).join('')}
+  </div>`;
+}
+function boardBingo(s, finished) {
   const last = s.drawn[s.drawn.length - 1];
+  const key = `${room.code}:${s.round || 1}`;
+  if (bingoManualKey !== key) { bingoManualKey = key; bingoManual = new Set(); }
+  const myMarked = bingoAutoMark ? s.myMarked
+    : s.myCard.map((n) => n === 0 || bingoManual.has(n));
+  const secsNext = s.paused || finished || !s.nextDrawAt ? null
+    : Math.max(0, Math.ceil((s.nextDrawAt - Date.now()) / 1000));
+  const drawnSet = new Set(s.drawn);
+  let winnerHtml = '';
+  if (finished && s.winnerCard && s.winner !== room.seat) {
+    const wMarked = s.winnerCard.map((n) => n === 0 || drawnSet.has(n));
+    winnerHtml = `<h4 class="center" style="margin:14px 0 6px">🎱 Cartela vencedora${room.winnerName ? ' de ' + esc(room.winnerName) : ''}</h4>
+      ${bingoCardHtml(s.winnerCard, wMarked)}`;
+  }
   return `<div class="board-wrap">
     <div class="center">
-      ${last ? `<div class="muted">Última bola</div><span class="ball last" style="width:58px;height:58px;font-size:1.4rem">${last}</span>` : '<p class="muted">Nenhuma bola sorteada ainda.</p>'}
-      <p class="muted" style="font-size:.9rem">${s.drawn.length}/75 bolas · Adversário marcou ${s.oppMarkedCount}/25</p>
+      ${last ? `<div class="muted">Bola atual</div><span class="ball last" style="width:72px;height:72px;font-size:1.8rem">${last}</span>`
+             : '<p class="muted">Preparando o globo... a primeira bolinha já sai sozinha!</p>'}
+      <p class="muted" style="font-size:.9rem">${s.drawn.length}/75 bolas sorteadas
+        ${finished ? '' : s.paused ? '· ⏸️ sorteio pausado' : `· próxima bola em ${secsNext}s (sorteia sozinha a cada ${Math.round((s.drawIntervalMs || 3000) / 1000)}s)`}</p>
+      ${s.drawn.length > 1 ? `<div>Últimas: ${s.drawn.slice(-6, -1).map((n) => `<span class="ball">${n}</span>`).join('')}</div>` : ''}
     </div>
-    <div class="bingo-card">
-      ${heads.map((h) => `<div class="cell head">${h}</div>`).join('')}
-      ${s.myCard.map((n, i) => `<div class="cell ${s.myMarked[i] ? 'marked' : ''}">${n === 0 ? '★' : n}</div>`).join('')}
+    <h4 class="center" style="margin:12px 0 6px">Sua cartela</h4>
+    ${bingoCardHtml(s.myCard, myMarked, !finished && !bingoAutoMark)}
+    ${finished ? winnerHtml : `
+    <div class="center mt">
+      <button class="btn-ghost btn-sm" onclick="toggleBingoMark()">${bingoAutoMark ? '✋ Marcar na mão' : '🤖 Marcação automática'}</button>
+      ${bingoAutoMark ? '' : '<p class="muted" style="font-size:.88rem">Toque nos números que já saíram para marcar.</p>'}
     </div>
-    ${finished ? '' : `
-    <button class="btn mt" onclick="sendMove({action:'draw'})">🎱 Sortear bola</button>
     <div class="row mt">
-      <button class="btn-gold" onclick="sendMove({action:'claim',kind:'line'})">📣 BINGO! (linha)</button>
+      <button class="btn-gold" onclick="sendMove({action:'claim',kind:'line'})">📣 BINGO!</button>
       <button class="btn-outline" onclick="sendMove({action:'claim',kind:'full'})">Cartela cheia</button>
     </div>
-    <p class="center muted" style="font-size:.88rem">Feche linha, coluna ou diagonal e grite BINGO antes do adversário!</p>`}
-    ${s.drawn.length ? `<div class="center mt">${s.drawn.slice(-15).map((n) => `<span class="ball ${n === last ? 'last' : ''}">${n}</span>`).join('')}</div>` : ''}
+    <p class="center muted" style="font-size:.9rem">Vale fechar <strong>linha, coluna ou diagonal</strong> (ou a cartela cheia) e gritar BINGO primeiro.
+    Grito falso é recusado e bloqueia novo grito por 8 segundos.</p>
+    ${room.isHost || room.mode === 'bot' ? `
+    <div class="center mt">
+      <span class="muted" style="font-size:.88rem;font-weight:800">Controles do anfitrião:</span><br>
+      ${s.paused
+        ? '<button class="btn-ghost btn-sm" onclick="bingoControl(\'resume\')">▶️ Continuar sorteio</button>'
+        : '<button class="btn-ghost btn-sm" onclick="bingoControl(\'pause\')">⏸️ Pausar sorteio</button>'}
+      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','devagar')">🐢 Devagar</button>
+      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','normal')">🎱 Normal</button>
+      <button class="btn-ghost btn-sm" onclick="bingoControl('speed','rapido')">⚡ Rápido</button>
+    </div>` : ''}`}
+    <h4 class="center" style="margin:16px 0 6px">Globo — bolas que já saíram</h4>
+    <div class="center" style="max-width:420px;margin:0 auto">
+      ${Array.from({ length: 75 }, (_, i) => i + 1).map((n) =>
+        `<span class="ball ${n === last ? 'last' : ''}" style="width:30px;height:30px;font-size:.82rem;${drawnSet.has(n) ? '' : 'opacity:.22'}">${n}</span>`).join('')}
+    </div>
   </div>`;
 }
 
