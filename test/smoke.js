@@ -250,6 +250,15 @@ async function main() {
     const history = await call('GET', '/api/history', host.token);
     check('histórico registra partidas', history.data.history.length >= 2);
 
+    // Token inválido (ex.: banco resetado no plano gratuito): o servidor
+    // sinaliza invalid_token e o cliente recria o perfil com o mesmo nome,
+    // repetindo a ação de jogar sem travar em "crie seu perfil".
+    const stale = await call('POST', '/api/rooms', 'token-que-nao-existe-mais', { game: 'velha', league: 'Bronze', mode: 'bot' });
+    check('token inválido sinaliza invalid_token', stale.status === 401 && stale.data.code === 'invalid_token');
+    const recovered = await call('POST', '/api/players', null, { name: 'Raphael' });
+    const retry = await call('POST', '/api/rooms', recovered.data.token, { game: 'velha', league: 'Bronze', mode: 'bot' });
+    check('perfil recuperado com o mesmo nome volta a jogar', retry.status === 201 && retry.data.status === 'playing');
+
     const expired = await call('POST', '/api/rooms/ZZZZZZ/join', guest.token, {});
     check('código inexistente mostra erro claro', expired.status === 404);
   } finally {
