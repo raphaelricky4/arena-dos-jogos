@@ -183,9 +183,11 @@ async function pollRoom() {
     // Empate: pontos já caíram e a contagem da nova rodada anda a cada poll.
     const awardKey = room.state?.finished ? `${room.code}:${room.state.round || 1}` : null;
     if (awardKey && awardKey !== lastAwardedKey) { lastAwardedKey = awardKey; refreshMe(); }
-    if (changed || (room.state?.finished && room.state?.draw)) renderRoom(false);
+    // Rodada encerrada: re-renderiza a cada poll p/ andar as contagens
+    // (nova rodada do empate e prazo de aceite da revanche).
+    if (changed || room.state?.finished) renderRoom(false);
     // Bingo contra o computador: sorteio automático ritmado.
-    if (room.mode === 'bot' && room.game === 'bingo' && room.status === 'playing'
+    if (room.mode === 'bot' && room.game === 'bingo' && room.status === 'playing' && !room.state?.finished
         && Date.now() - (room.state.lastDrawAt || 0) > 2800) {
       sendMove({ action: 'draw' }, true);
     }
@@ -208,6 +210,18 @@ window.resign = async () => {
 window.rematchNow = async () => {
   try { room = await api(`/api/rooms/${room.code}/rematch`, { method: 'POST', body: {} }); selFrom = selTile = null; renderRoom(false); }
   catch (e) { toast(e.message); }
+};
+// Sair da sessão avisando o servidor (encerra a revanche pendente p/ o outro).
+async function declineSession() {
+  if (room?.status === 'playing') {
+    try { await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} }); } catch {}
+  }
+}
+window.leaveSession = async () => { await declineSession(); go('home'); };
+window.findOpponent = async () => {
+  selGame = room.game; selLeague = room.league;
+  await declineSession();
+  createRoom('quick');
 };
 window.claimAbandon = async () => {
   try { room = await api(`/api/rooms/${room.code}/claim-abandon`, { method: 'POST', body: {} }); renderRoom(false); refreshMe(); }
@@ -287,15 +301,47 @@ function renderRoom(scrollTop = true) {
       </div>`;
   } else if (s?.finished) {
     const iWon = s.winner === room.seat;
+    const r = s.rematch;
+    const iAccepted = !!r?.accepts?.[room.seat];
+    const oppAccepted = !!r?.accepts?.[1 - room.seat];
+    const secsLeft = r ? Math.max(0, Math.ceil((r.deadline - Date.now()) / 1000)) : 0;
+    let actions = '';
+    if (room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
+      // Revanche na mesma partida: online precisa dos dois aceitarem.
+      actions = `
+        ${iAccepted && room.mode === 'online'
+          ? `<p class="gold" style="font-weight:900">⏳ Aguardando o adversário aceitar a revanche... (${secsLeft}s)</p>
+             <button class="btn mt" disabled style="opacity:.55">▶ Jogar novamente</button>`
+          : `<button class="btn mt" onclick="rematchNow()">▶ Jogar novamente</button>
+             ${oppAccepted && room.mode === 'online'
+               ? `<p class="gold" style="font-weight:900">🔥 O adversário quer revanche! Aperte para continuar na mesma partida. (${secsLeft}s)</p>`
+               : room.mode === 'online'
+                 ? `<p class="muted">A nova rodada começa na mesma sala quando os dois apertarem. Prazo: ${secsLeft}s.</p>`
+                 : '<p class="muted">Nova rodada na hora, sem sair da partida.</p>'}`}
+        ${room.mode === 'online' ? '<div class="mt"><button class="btn-outline" onclick="findOpponent()">⚡ Procurar outro adversário</button></div>' : ''}
+        <div class="mt"><button class="btn-outline" onclick="leaveSession()">Voltar ao Menu</button></div>`;
+    } else {
+      const note = r?.expired
+        ? (iAccepted ? 'O adversário não aceitou a revanche em 60 segundos. Sessão encerrada.'
+                     : 'O prazo da revanche acabou. Sessão encerrada.')
+        : r?.declinedBy !== null && r?.declinedBy !== undefined
+          ? (r.declinedBy === room.seat ? 'Você saiu da partida. Sessão encerrada.'
+                                        : 'O adversário saiu da partida. Sessão encerrada.')
+          : s.draw ? 'Sessão encerrada após o empate.' : '';
+      actions = `
+        ${note ? `<p class="gold" style="font-weight:900">${note}</p>` : ''}
+        ${room.mode === 'online' ? '<button class="btn mt" onclick="findOpponent()">⚡ Procurar outro adversário</button>' : ''}
+        <div class="mt"><button class="btn-outline" onclick="go('lobby')">Jogar de novo</button></div>
+        <div class="mt"><button class="btn-outline" onclick="go('home')">Voltar ao Menu</button></div>`;
+    }
     body = `
       <div class="card victory">
         <div class="big">${s.draw ? '🤝' : iWon ? '🏆' : '💪'}</div>
         <h2>${s.draw ? 'EMPATE!' : iWon ? 'VOCÊ VENCEU!' : 'DERROTA'}</h2>
-        <p class="muted">${s.draw ? 'Sessão encerrada após o empate.' : iWon ? `+${room.winPoints} pontos para você!` : '+5 pontos de participação. A próxima é sua!'}</p>
+        <p class="muted">${s.draw ? 'Rodada empatada.' : iWon ? `+${room.winPoints} pontos para você!` : '+5 pontos de participação. A próxima é sua!'}</p>
         ${sessionLine()}
         ${renderBoard(true)}
-        <button class="btn mt" onclick="go('lobby')">Jogar de novo</button>
-        <div class="mt"><button class="btn-outline" onclick="go('home')">Voltar ao Menu</button></div>
+        ${actions}
       </div>`;
   } else {
     body = renderBoard(false) + `
