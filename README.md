@@ -52,15 +52,29 @@ quem abre o link cai direto na partida.
 
 - **Damas:** captura obrigatória e em cadeia, dama voadora, pedra captura
   também para trás. Sem a "lei da maioria" (regra simplificada).
-- **Dominó clássico:** mesa verde de feltro com pedras brancas grandes de
-  pontinhos, cadeia em cobra que dobra nas pontas (carroças em pé
-  atravessadas), suas pedras grandes embaixo e as do adversário viradas
-  (só a quantidade) no topo, placar da sessão no canto e monte ao lado.
-  Toque numa pedra jogável (as que não encaixam ficam esmaecidas na sua
-  vez) e depois no **＋** da ponta onde ela entra. Mão de 7 pedras, compra
-  do monte quando nada encaixa, passa a vez quando o monte acaba; vence
-  quem bater primeiro ou, na mesa trancada, quem tem menos pontos na mão.
-  No fim da rodada as pedras que sobraram são reveladas com a contagem.
+- **Dominó clássico com até 4 jogadores:** mesa verde de feltro com
+  pedras brancas grandes de pontinhos, cadeia em cobra que dobra nas
+  pontas (carroças em pé atravessadas), suas pedras grandes embaixo,
+  parceiro/quem está de frente virado no topo e adversários virados nas
+  laterais (só a quantidade de cada um), placar da sessão no canto e
+  monte ao lado. O anfitrião cria a sala, convida pelo link/código (ou o
+  pessoal entra pelas salas abertas/jogo rápido), espera na sala de
+  espera e começa com pelo menos 2 jogadores, escolhendo o modo:
+  **individual** (2 a 4, cada um por si) ou **em dupla 2x2** (jogadores
+  1 + 3 contra 2 + 4, parceiros um de frente para o outro, turnos
+  alternando entre as duplas; com menos de 4, o computador completa a
+  mesa se o anfitrião marcar a opção). Toque numa pedra jogável (as que
+  não encaixam ficam esmaecidas na sua vez) e depois no **＋** da ponta
+  onde ela entra. Mão de 7 pedras para cada um (monte: 14 com 2
+  jogadores, 7 com 3 e 0 com 4), compra do monte quando nada encaixa,
+  passa a vez quando o monte acaba. Individual: vence quem bater
+  primeiro ou, na mesa trancada, quem tem menos pontos na mão. Em
+  dupla: a dupla vence quando um parceiro bate, ou na tranca somando os
+  pontos das pedras dos dois parceiros contra a outra dupla; placar por
+  dupla e revanche na mesma sala com as mesmas duplas (quem decide é o
+  anfitrião). No fim da rodada as pedras que sobraram são reveladas com
+  a contagem; pontos uma única vez por rodada e histórico para todos.
+  Contra o computador sozinho continua existindo (você + computador).
 - **Xadrez:** regras completas (roque, en passant, promoção, xeque-mate,
   afogamento).
 - **Ludo clássico com até 4 jogadores:** tabuleiro quadrado no modelo
@@ -83,7 +97,12 @@ quem abre o link cai direto na partida.
   própria cor e centro só com número exato; turno extra ao tirar 6,
   capturar ou levar um peão ao centro; três 6 seguidos perde a vez. Vence quem levar os 4 peões ao
   centro; a tela mostra de quem é a vez, o placar (peões no centro) e a
-  ordem de chegada. No fim, **"Jogar novamente" continua na mesma
+  ordem de chegada. **O dado de quem rolou aparece para todos na sala**
+  (dado grande com pontinhos e número, nome e cor de quem tirou, ex.:
+  "🎲 Maria (verde) tirou 4"), destacado por alguns segundos e fixo até
+  a próxima rolagem, com o histórico das últimas 5 rolagens; vale também
+  para turno extra e para o computador, que joga uma ação por vez
+  (rola, espera um pouco e só então move) para dar tempo de ver. No fim, **"Jogar novamente" continua na mesma
   sala** com os mesmos jogadores (quem decide é o anfitrião, como no
   bingo), pontos uma única vez por partida e histórico para todos.
   Quem sair no meio sai da sala e o jogo continua; se o anfitrião sair,
@@ -94,10 +113,11 @@ quem abre o link cai direto na partida.
   dentro, ex.: 3/10, ou pelo jogo rápido) e aperta **"Começar o bingo"**
   com pelo menos 2 jogadores; contra o computador dá para jogar sozinho.
   Cada jogador tem sua cartela 5×5, sem cartelas repetidas na mesma sala.
-  **A bolinha sorteia sozinha** no servidor a cada 3 segundos — ninguém
+  **A bolinha sorteia sozinha** no servidor a cada 2 segundos — ninguém
   precisa apertar botão; a tela mostra a bola atual grande, as últimas
   bolas e o globo com todas as que já saíram. O anfitrião pode pausar,
-  continuar e mudar a velocidade (devagar/normal/rápido). Marcação
+  continuar e mudar a velocidade (devagar 3s / normal 2s / rápido 1,2s,
+  ainda dando tempo de marcar na mão). Marcação
   automática ou na mão (botão na tela). Vence quem gritar BINGO primeiro
   com linha/coluna/diagonal (ou cartela cheia); grito falso é recusado e
   bloqueia novo grito por 8 segundos; se dois fecharem na mesma bola, é
@@ -173,7 +193,8 @@ não há garantia de gratuidade permanente):
 | `PORT` | Porta do servidor (a hospedagem define sozinha) | `3000` |
 | `DB_PATH` | Onde fica o banco SQLite | `./arena.db` |
 | `REMATCH_ACCEPT_MS` | Prazo (ms) p/ os dois aceitarem a revanche | `60000` |
-| `BINGO_DRAW_MS` | Intervalo (ms) do sorteio automático do bingo | `3000` |
+| `BINGO_DRAW_MS` | Intervalo (ms) do sorteio automático do bingo | `2000` |
+| `LUDO_BOT_STEP_MS` | Pausa (ms) entre ações do computador no ludo (p/ ver o dado) | `1400` |
 
 ### Domínio próprio (opcional)
 
