@@ -35,6 +35,16 @@ quem abre o link cai direto na partida.
   quem começa alterna a cada rodada (no xadrez, as brancas sempre começam).
   Sair/desistir entre rodadas encerra a sessão sem pontos extras. Vale também
   contra o computador.
+- **Revanche ao fim de qualquer partida:** vitória ou derrota também não
+  expulsam ninguém da sala. A tela de resultado tem o botão **"▶ Jogar
+  novamente"**, que continua na mesma sessão (mesmos jogadores, jogo e liga,
+  tabuleiro limpo, placar da sessão mantido). No online, os dois precisam
+  aceitar: quem aperta primeiro vê "Aguardando o adversário aceitar a
+  revanche..." com contagem de **60 segundos**; se o outro sair ou o prazo
+  acabar, a sessão encerra com mensagem clara e opções de procurar outro
+  adversário ou voltar ao menu — ninguém fica preso na sala. Contra o
+  computador, ele já aceita e a nova rodada começa na hora. Pontos e
+  histórico são registrados uma única vez por rodada.
 
 ### Regras (resumo honesto)
 
@@ -112,6 +122,7 @@ não há garantia de gratuidade permanente):
 |---|---|---|
 | `PORT` | Porta do servidor (a hospedagem define sozinha) | `3000` |
 | `DB_PATH` | Onde fica o banco SQLite | `./arena.db` |
+| `REMATCH_ACCEPT_MS` | Prazo (ms) p/ os dois aceitarem a revanche | `60000` |
 
 ### Domínio próprio (opcional)
 

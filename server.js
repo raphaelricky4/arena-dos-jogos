@@ -15,6 +15,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const ROOM_TTL_MS = 15 * 60 * 1000; // sala aguardando expira em 15 min
 const ABANDON_MS = 90 * 1000;       // sem sinal por 90s = abandono
 const REMATCH_DELAY_MS = 4000;      // empate: nova rodada automática após 4s
+const REMATCH_ACCEPT_MS = Number(process.env.REMATCH_ACCEPT_MS) || 60 * 1000; // vitória: prazo p/ os dois aceitarem a revanche
 
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
@@ -108,11 +109,16 @@ function newRoundState(room, round, session, lastResult) {
   if (room.game !== 'xadrez' && room.game !== 'bingo') state.turn = (round - 1) % 2;
   if (lastResult?.draw)
     state.message = `Empate na rodada ${lastResult.round}! Rodada ${round} começou — joguem de novo.`;
+  else if (lastResult)
+    state.message = `Revanche aceita! Rodada ${round} começou na mesma partida.`;
   return state;
 }
 // Fecha a rodada atual uma única vez: pontos, placar da sessão e histórico.
-// Empate mantém a sala em 'playing' com rematchAt; vitória encerra a sessão.
-function finishRound(room, state, endStatus = 'finished') {
+// Empate mantém a sala em 'playing' com rematchAt (nova rodada automática).
+// Vitória também mantém a sessão aberta: a tela de resultado oferece
+// "Jogar novamente" e a nova rodada só começa com o aceite dos dois
+// (contra o computador, ele já aceita e basta o jogador apertar).
+function finishRound(room, state, endStatus = 'finished', offerRematch = true) {
   if (!state.finished || room.points_awarded) return;
   awardPoints(room, state);
   const session = sessionOf(state);
@@ -126,20 +132,52 @@ function finishRound(room, state, endStatus = 'finished') {
   if (state.draw) {
     state.rematchAt = now() + REMATCH_DELAY_MS;
     room.status = 'playing';
+  } else if (offerRematch) {
+    state.rematch = {
+      accepts: [false, room.mode === 'bot'],
+      deadline: now() + REMATCH_ACCEPT_MS,
+      expired: false,
+      declinedBy: null,
+    };
+    room.status = 'playing';
   } else {
+    delete state.rematch;
     room.status = endStatus;
   }
   room.state = JSON.stringify(state);
 }
-// Se a rodada empatou e o prazo passou (ou pediram no botão), começa a
-// próxima rodada na mesma sala, com os mesmos jogadores, jogo e liga.
+// Vitória sem aceite dos dois dentro do prazo: a sessão encerra sem prender
+// ninguém na sala (quem aceitou pode procurar outro adversário ou sair).
+function expireRematch(room) {
+  if (room.status !== 'playing' || !room.state) return false;
+  const state = JSON.parse(room.state);
+  if (!state.finished || state.draw || !state.rematch || state.rematch.expired) return false;
+  if (state.rematch.accepts[0] && state.rematch.accepts[1]) return false;
+  if (now() < state.rematch.deadline) return false;
+  state.rematch.expired = true;
+  room.state = JSON.stringify(state);
+  room.status = 'finished';
+  saveRoom(room);
+  return true;
+}
+// Começa a próxima rodada na mesma sala, com os mesmos jogadores, jogo e
+// liga: no empate, quando o prazo passa ou pedem no botão; na vitória,
+// somente quando os dois aceitaram a revanche.
 function advanceRematch(room, force = false) {
   if (room.status !== 'playing' || !room.state) return false;
   const state = JSON.parse(room.state);
-  if (!state.finished || !state.draw || !state.rematchAt) return false;
-  if (!force && now() < state.rematchAt) return false;
+  if (!state.finished) return false;
+  if (state.draw) {
+    if (!state.rematchAt) return false;
+    if (!force && now() < state.rematchAt) return false;
+  } else {
+    const r = state.rematch;
+    if (!r || r.expired || r.declinedBy !== null) return false;
+    if (!(r.accepts[0] && r.accepts[1])) return false;
+  }
   const round = (state.round || 1) + 1;
-  const next = newRoundState(room, round, sessionOf(state), { draw: true, round: state.round || 1 });
+  const next = newRoundState(room, round, sessionOf(state),
+    { draw: !!state.draw, winner: state.winner, round: state.round || 1 });
   room.state = JSON.stringify(next);
   room.points_awarded = 0;
   room.winner_id = null;
@@ -285,11 +323,11 @@ async function api(req, res, pathname) {
     if (!action && req.method === 'GET') {
       if (seat === 0) room.host_seen = now();
       if (seat === 1) room.guest_seen = now();
-      if (seat >= 0) { advanceRematch(room); saveRoom(room); }
+      if (seat >= 0) { expireRematch(room); advanceRematch(room); saveRoom(room); }
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'join' && req.method === 'POST') {
-      if (seat >= 0) { advanceRematch(room); return send(res, 200, roomView(room, me.id)); } // reconexão
+      if (seat >= 0) { expireRematch(room); advanceRematch(room); return send(res, 200, roomView(room, me.id)); } // reconexão
       if (room.status === 'expired') return send(res, 410, { error: 'Este convite expirou. Peça uma sala nova.' });
       if (room.status !== 'waiting') return send(res, 409, { error: 'Esta sala já está cheia ou a partida já começou.' });
       if (room.host_id === me.id) return send(res, 400, { error: 'Você já é o dono desta sala.' });
@@ -299,19 +337,39 @@ async function api(req, res, pathname) {
       return send(res, 200, roomView(room, me.id));
     }
     if (seat < 0) return send(res, 403, { error: 'Você não está nesta partida.' });
-    if (room.status !== 'playing') return send(res, 409, { error: 'A partida não está em andamento.' });
+    expireRematch(room);
 
     if (action === 'rematch' && req.method === 'POST') {
-      // Botão "Jogar de novo" na tela de empate: começa já, sem sair da sala.
-      if (!advanceRematch(room, true))
-        return send(res, 409, { error: 'A nova rodada só começa depois de um empate.' });
+      // Botão "Jogar novamente" na tela de resultado, sem sair da sala.
+      if (room.status !== 'playing')
+        return send(res, 200, roomView(room, me.id)); // sessão já encerrada/expirada: mostra o resultado
+      const state = JSON.parse(room.state);
+      if (!state.finished)
+        return send(res, 409, { error: 'A revanche só pode ser pedida quando a rodada termina.' });
+      if (state.draw) {
+        // Empate: começa já (a automática também chegaria em ~4s).
+        advanceRematch(room, true);
+        return send(res, 200, roomView(room, me.id));
+      }
+      if (!state.rematch || state.rematch.expired || state.rematch.declinedBy !== null)
+        return send(res, 200, roomView(room, me.id));
+      state.rematch.accepts[seat] = true;
+      room.state = JSON.stringify(state);
+      saveRoom(room);
+      // Online: só começa quando o outro também aceitar. Bot já aceitou.
+      advanceRematch(room);
       return send(res, 200, roomView(room, me.id));
     }
+    if (room.status !== 'playing' && action !== 'resign')
+      return send(res, 409, { error: 'A partida não está em andamento.' });
+
     if (action === 'move' && req.method === 'POST') {
       advanceRematch(room);
       const state = JSON.parse(room.state);
       if (state.finished)
-        return send(res, 409, { error: 'Rodada empatada! A próxima rodada já vai começar.' });
+        return send(res, 409, { error: state.draw
+          ? 'Rodada empatada! A próxima rodada já vai começar.'
+          : 'A rodada acabou. Aperte "Jogar novamente" para a revanche na mesma partida.' });
       const err = engine.applyMove(room.game, state, seat, body.move || {});
       if (err) return send(res, 400, { error: err });
       room.state = JSON.stringify(state);
@@ -322,10 +380,14 @@ async function api(req, res, pathname) {
       return send(res, 200, roomView(room, me.id));
     }
     if (action === 'resign' && req.method === 'POST') {
+      if (room.status !== 'playing')
+        return send(res, 200, roomView(room, me.id)); // sessão já encerrada: só mostra o resultado
       const state = JSON.parse(room.state);
-      if (state.finished && state.draw) {
-        // Saiu entre rodadas: encerra a sessão sem pontos extras (o empate já contou).
+      if (state.finished) {
+        // Saiu entre rodadas (empate ou aguardando revanche): encerra a
+        // sessão sem pontos extras — a rodada já foi registrada.
         delete state.rematchAt;
+        if (state.rematch) state.rematch.declinedBy = seat;
         state.message = 'Um jogador saiu entre as rodadas. Sessão encerrada.';
         room.state = JSON.stringify(state); room.status = 'finished';
         saveRoom(room);
@@ -342,8 +404,9 @@ async function api(req, res, pathname) {
       if (now() - (oppSeen || 0) < ABANDON_MS)
         return send(res, 400, { error: 'O adversário ainda está conectado. Aguarde 90 segundos sem sinal.' });
       const state = JSON.parse(room.state);
-      if (state.finished && state.draw) {
+      if (state.finished) {
         delete state.rematchAt;
+        if (state.rematch) state.rematch.declinedBy = 1 - seat;
         state.message = 'O adversário saiu entre as rodadas. Sessão encerrada.';
         room.state = JSON.stringify(state); room.status = 'abandoned';
         saveRoom(room);
@@ -351,7 +414,8 @@ async function api(req, res, pathname) {
       }
       state.finished = true; state.draw = false; state.winner = seat; state.message = 'Vitória por abandono do adversário.';
       room.state = JSON.stringify(state);
-      finishRound(room, state, 'abandoned'); saveRoom(room);
+      // Adversário sumiu: sem revanche nesta sala.
+      finishRound(room, state, 'abandoned', false); saveRoom(room);
       return send(res, 200, roomView(room, me.id));
     }
   }
