@@ -1,0 +1,140 @@
+# 👑 Arena dos Jogos — versão site público
+
+Plataforma gratuita de jogos online valendo **pontos** (sem dinheiro, sem carteira,
+sem apostas): **jogo da velha, damas, dominó, xadrez, ludo e bingo**, com salas
+online, pareamento rápido, ranking, histórico e **link de convite de verdade** —
+quem abre o link cai direto na partida.
+
+## Como funciona
+
+- **Tecnologia:** Node.js puro (zero dependências para instalar) + banco SQLite
+  embutido no próprio Node. Foi escolhido assim para ser barato e simples de
+  hospedar: um único processo serve o site e a API.
+- **Perfis:** a pessoa escolhe um nome de jogador (sem senha). O navegador guarda
+  um token de acesso; trocar de aparelho = perfil novo.
+- **Salas:** ligas Bronze (30 pts), Prata (50), Ouro (100), Diamante (200) e
+  VIP (500). Vitória rende os pontos da liga, empate 10, participação 5.
+- **Convite:** cada sala tem um código de 6 caracteres e um link
+  `https://SEU-SITE/sala/CODIGO`. Quem abre o link só escolhe o nome e entra
+  direto na partida. Sala aguardando expira em 15 minutos; sala cheia ou
+  expirada mostra mensagem clara.
+- **Validação no servidor:** todos os movimentos são conferidos no backend
+  (jogada ilegal e jogar fora da vez são recusados). A mão de dominó do
+  adversário e a cartela de bingo dele não são enviadas ao seu aparelho.
+- **Sincronização:** o site consulta o servidor a cada ~1,2 segundo (polling).
+  É simples e funciona bem para jogos de turno; não é tempo real instantâneo
+  como WebSocket.
+- **Abandono:** se o adversário ficar 90 segundos sem sinal, o outro pode
+  reivindicar a vitória pelo botão "Adversário sumiu".
+
+### Regras (resumo honesto)
+
+- **Damas:** captura obrigatória e em cadeia, dama voadora, pedra captura
+  também para trás. Sem a "lei da maioria" (regra simplificada).
+- **Dominó:** mão de 7 pedras, compra do monte, passa quando não tem pedra;
+  mesa trancada vence quem tem menos pontos na mão.
+- **Xadrez:** regras completas (roque, en passant, promoção, xeque-mate,
+  afogamento).
+- **Ludo:** 2 jogadores, sair da base com 6, captura, casas seguras (★),
+  corredor final e centro com número exato. Três 6 seguidos perde a vez.
+- **Bingo:** cartela 5×5, sorteio a cada ~2,5s, marcação automática; vence
+  quem gritar BINGO primeiro com linha/coluna/diagonal (ou cartela cheia).
+  Grito falso é recusado e bloqueia novo grito por 8 segundos.
+- Todos os jogos também têm modo **contra o computador** (nível simples).
+
+## Testar no seu computador
+
+Precisa do [Node.js 22 ou mais novo](https://nodejs.org) instalado.
+
+```bash
+cd arena-dos-jogos-publica
+npm start
+```
+
+Abra `http://localhost:3000`, crie seu perfil, crie uma sala e abra o link de
+convite numa janela anônima (ou outro navegador) para simular o convidado.
+
+Para rodar os testes automáticos (dois jogadores, os 6 jogos):
+
+```bash
+npm test
+```
+
+## Publicar na internet (passo a passo para leigo)
+
+Você precisa de uma conta numa hospedagem que rode Node.js. Opções conhecidas
+(preços e planos gratuitos mudam com frequência — confira na hora de assinar;
+não há garantia de gratuidade permanente):
+
+| Opção | Ideia de custo | Observação |
+|---|---|---|
+| Render | plano gratuito limitado ou ~US$ 7/mês | Fácil: conecta no GitHub e publica sozinho. No plano gratuito o site "dorme" sem uso e demora a acordar. |
+| Railway | crédito inicial / ~US$ 5/mês | Fácil também; cobra por uso. |
+| Fly.io | poucos dólares/mês | Um pouco mais técnico. |
+| VPS (ex.: Hetzner, Contabo) | ~US$ 4–6/mês | Você administra o servidor; mais trabalho, mais controle. |
+
+### Caminho recomendado (Render, sem programar)
+
+1. Crie uma conta gratuita no [GitHub](https://github.com) e um repositório
+   novo chamado `arena-dos-jogos`.
+2. Envie **todos os arquivos desta pasta** para o repositório (pelo botão
+   "uploading an existing file" do GitHub, arrastando os arquivos e pastas).
+3. Crie uma conta no [Render](https://render.com) e clique em
+   **New → Web Service**, conectando o repositório que você criou.
+4. Configure:
+   - **Runtime:** Node
+   - **Build Command:** *(deixe vazio — não há nada para instalar)*
+   - **Start Command:** `npm start`
+   - **Instance type:** o plano que couber no seu bolso.
+5. Clique em **Create Web Service** e aguarde. O Render mostra um endereço
+   tipo `https://arena-dos-jogos.onrender.com` — **esse é o link público da
+   sua Arena**. O convite de sala fica
+   `https://arena-dos-jogos.onrender.com/sala/CODIGO`.
+6. **Importante — não perder os dados:** por padrão o banco `arena.db` fica no
+   disco temporário e pode ser apagado a cada atualização/reinício. Para
+   guardar perfis e pontos de verdade, adicione um **Persistent Disk** no
+   Render (plano pago) montado em `/data` e crie a variável de ambiente
+   `DB_PATH=/data/arena.db`. Sem isso, o site funciona, mas os perfis podem
+   resetar de tempos em tempos.
+
+### Variáveis de ambiente
+
+| Variável | Para quê | Padrão |
+|---|---|---|
+| `PORT` | Porta do servidor (a hospedagem define sozinha) | `3000` |
+| `DB_PATH` | Onde fica o banco SQLite | `./arena.db` |
+
+### Domínio próprio (opcional)
+
+Compre um domínio (ex.: no Registro.br, ~R$ 40/ano) e, no painel da
+hospedagem, adicione o domínio personalizado. A hospedagem mostra um registro
+**CNAME** para você colar no painel do domínio. Depois disso o convite vira
+`https://seu-dominio.com.br/sala/CODIGO`.
+
+## Estrutura dos arquivos
+
+```
+arena-dos-jogos-publica/
+├── server.js          # servidor web + API + banco SQLite
+├── lib/engine.js      # regras dos 6 jogos (validação no servidor)
+├── public/
+│   ├── index.html     # página do site
+│   ├── style.css      # visual preto / verde neon / dourado
+│   └── app.js         # telas e tabuleiros
+├── test/smoke.js      # testes automáticos (npm test)
+├── package.json
+└── README.md          # este guia
+```
+
+## Limitações honestas
+
+- **Ainda não está publicado:** este pacote está pronto, mas só vira site de
+  verdade depois que você criar a conta na hospedagem e seguir os passos
+  acima (posso te acompanhar nisso).
+- Sem senha nos perfis: quem tiver acesso ao navegador da pessoa entra no
+  perfil dela. Para um produto maior, o próximo passo é login de verdade.
+- SQLite atende bem um servidor único e centenas de jogadores; para milhares
+  simultâneos, migrar para Postgres e WebSockets.
+- O computador joga num nível simples (bom para treinar, fácil de vencer).
+- Jogo gratuito valendo pontos: não há dinheiro, depósitos, saques, prêmios
+  em dinheiro nem comissão — e não deve ser usado para apostas.

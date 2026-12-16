@@ -1,0 +1,12 @@
+# Blueprint opcional do Render: "New > Blueprint" apontando para o repositório.
+# Confira plano/preço atuais antes de confirmar — planos mudam com frequência.
+services:
+  - type: web
+    name: arena-dos-jogos
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
