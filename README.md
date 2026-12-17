@@ -198,28 +198,35 @@ na partida.
   tableau alternando cores em ordem decrescente, fundações por naipe do Ás ao
   Rei, só Rei em coluna vazia, desfazer, novo jogo, contador de movimentos e
   tempo. Vitória registrada nos pontos/histórico.
-- **Sinuca Bola 8:** visual moderno estilo jogo de sinuca mobile — na partida a
-  mesa ocupa a tela quase inteira (sem cabeçalho VS nem menu inferior;
-  placar compacto, botão **⛶ Tela cheia** e, no celular em pé, a mesa gira
-  com o comprimento na vertical para as bolas ficarem grandes) — mesa grande
-  com trilho de madeira e diamantes incrustados, feltro verde vivo, caçapas
-  com aro dourado, bolas realistas com brilho/sombra/número, taco desenhado
-  apontando da branca, **linha guia de mira** (trajetória, bola fantasma e
-  direção prevista da bola alvo e do desvio da branca), **barra de força
-  lateral** colorida (o taco puxa para trás conforme a força, com animação de
-  tacada), mira fina ⟲/⟳ e placar no topo com os dois jogadores, grupos
-  (lisas/listadas) em mini-bolas mostrando as que já caíram e indicador de
-  quem está na vez. Mirar arrastando/tocando na mesa, **física determinística
-  no servidor** (colisão entre bolas,
-  tabelas e atrito) — os dois aparelhos animam os mesmos quadros da tacada,
-  então veem o mesmo resultado. Online 1x1 com convite e contra o computador
-  (mira simples). Regras simplificadas documentadas na tela: mesa aberta até
-  a 1ª bola encaçapada definir lisas/listadas; encaçapar do seu grupo
-  continua a vez; falta (branca cair, não acertar nenhuma bola ou acertar
-  primeiro bola do adversário/8 antes da hora) passa a vez e dá **bola na
-  mão** ao adversário (coloca a branca onde quiser); bola 8 só por último
-  (antes da hora ou junto com a branca perde; na saída, a 8 volta para a
-  mesa); sem anunciar caçapa. Revanche na mesma sala.
+- **Sinuca Bola 8:** experiência de jogo de sinuca de celular — na partida a
+  mesa ocupa a **tela inteira** (sem cabeçalho VS nem menu inferior; HUD
+  translúcido sobre a mesa com jogadores, grupos em mini-bolas e quem está
+  na vez; botão **⛶ tela cheia** e **🔊/🔇 som**; no celular em pé a mesa
+  gira com o comprimento na vertical e deitada ela ocupa tudo). Mesa com
+  trilho de madeira e diamantes, feltro verde vivo, caçapas com aro
+  dourado, bolas realistas com brilho/sombra/número e rolamento visual.
+  **Como jogar:** arraste em qualquer lugar da mesa para girar a mira ao
+  redor da branca (giro suave, linha guia longa com bola fantasma, anel na
+  bola alvo e direção prevista dela e do desvio da branca; toque rápido
+  mira no ponto; segure ⟲/⟳ para ajuste fino; a mira já começa apontada
+  para a melhor bola). **Puxe a barra de força para baixo e solte para
+  tacar** — o taco recua junto — ou ajuste a força e aperte **TACAR**.
+  Sons gerados no aparelho (tacada, clique das bolas, caçapa, falta,
+  vitória; com botão de mudo) e vibração curta ao encaçapar. A tacada é
+  animada a 60fps interpolando os quadros da **física determinística no
+  servidor** (colisão, tabelas e atrito) — os dois aparelhos veem o mesmo
+  resultado, inclusive o taco do adversário/computador antes da tacada.
+  Online 1x1 com convite e contra o computador (mira simples). Regras
+  simplificadas documentadas na tela: mesa aberta até a 1ª bola encaçapada
+  definir lisas/listadas; encaçapar do seu grupo continua a vez; falta
+  (branca cair, não acertar nenhuma bola ou acertar primeiro bola do
+  adversário/8 antes da hora) passa a vez e dá **bola na mão** ao
+  adversário (arrasta a branca para onde quiser, com indicador verde/
+  vermelho de posição válida, e confirma em **COLOCAR**); bola 8 só por
+  último (antes da hora ou junto com a branca perde; na saída, a 8 volta
+  para a mesa); sem anunciar caçapa e **sem efeito (spin)** nesta versão —
+  a tacada é sempre no centro da branca. Banner de vez, tela de vitória e
+  revanche na mesma sala.
 - Todos os jogos também têm modo **contra o computador** (nível simples).
 
 ## Testar no seu computador
