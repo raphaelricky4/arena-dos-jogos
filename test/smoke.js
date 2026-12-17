@@ -980,7 +980,13 @@ async function main() {
       check('sinuca online: tacada sincronizada (mesmo resultado nos dois aparelhos)',
         shot.status === 200 && guestView.state.shotSeq === 1
         && JSON.stringify(guestView.state.balls) === JSON.stringify(shot.data.state.balls)
-        && guestView.state.lastShot.frames.length > 5);
+        && guestView.state.lastShot.frames.length > 5
+        && [25, 50].includes(guestView.state.lastShot.frameMs),
+        `frameMs=${guestView.state.lastShot.frameMs}`);
+      const poolAppJs = await (await fetch(`${BASE}/app.js`)).text();
+      check('sinuca mobile: mira por arrasto, força puxando/soltando, som e bola na mão arrastável no cliente',
+        ['poolPointerDown', 'poolPowerDown', 'poolPowerUp', 'poolConfirmPlace',
+         'poolToggleSound', 'poolAnimateShot', 'poolAutoAim'].every((fn) => poolAppJs.includes(fn)));
       const poolBot = await call('POST', '/api/rooms', a.token, { game: 'sinuca8', league: 'Bronze', mode: 'bot' });
       check('sinuca contra computador: sala criada e mesa pronta',
         poolBot.data.status === 'playing' && poolBot.data.state.balls.length === 16);
