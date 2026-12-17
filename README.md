@@ -2,7 +2,7 @@
 
 Plataforma gratuita de jogos online valendo **pontos** (sem dinheiro, sem carteira,
 sem apostas): **jogo da velha, damas, dominó, xadrez, ludo, bingo** e as novas
-categorias **CARTAS** e **SINUCA** (Fase 1), com salas online, pareamento rápido,
+categorias **CARTAS** (19 jogos jogáveis) e **SINUCA**, com salas online, pareamento rápido,
 ranking, histórico e **link de convite de verdade** — quem abre o link cai direto
 na partida.
 
@@ -127,18 +127,53 @@ na partida.
   demais pedem revanche e aguardam), com cartelas novas e placar da
   sessão. Quem sair no meio sai da sala e o jogo continua; se o
   anfitrião sair, o próximo jogador assume.
-- **Categorias CARTAS e SINUCA (Fase 1):** a tela inicial tem cards grandes
+- **Categorias CARTAS e SINUCA:** a tela inicial tem cards grandes
   **CARTAS** e **SINUCA**. Cada categoria abre sua própria tela com todos os
-  jogos em cards (nome, descrição e botão JOGAR). Jogáveis de verdade nesta
-  fase: **Truco Paulista, Pife, Blackjack (21), Paciência Klondike** e
-  **Sinuca Bola 8**. Os demais aparecem como **"Em breve"** (sem fingir que
-  funcionam): Truco Mineiro, Truco Gaudério, Poker Texas Hold'em, Poker
-  Omaha, Poker 5 Card Draw, Buraco Aberto/Fechado/STBL, Cacheta, Canastra,
-  Sueca, Copas, Escopa, Paciência Spider, FreeCell, Sinuca Bola 9, Sinuca
-  Brasileira, Snooker, Mata-mata, Desafio individual e Sinuca em duplas.
-  A arquitetura é modular (`lib/cards-pool.js`): novos jogos entram como um
-  motor novo + card no catálogo, sem reconstruir a plataforma. Mãos de cartas
-  são escondidas no servidor (só a sua mão e a quantidade dos outros).
+  jogos em cards (nome, descrição e botão JOGAR). **Os 19 jogos de cartas
+  são jogáveis de verdade:** Truco Paulista, Truco Mineiro, Truco Gaudério,
+  Poker Texas Hold'em, Poker Omaha, Poker 5 Card Draw, Buraco Aberto,
+  Buraco Fechado, Buraco STBL, Pife, Cacheta, Canastra, Blackjack (21),
+  Sueca, Copas, Escopa, Paciência Klondike, Paciência Spider e FreeCell.
+  Na sinuca, a **Bola 8** é jogável; as outras modalidades (Bola 9,
+  Brasileira, Snooker, Mata-mata, Desafio individual e em duplas) aparecem
+  como **"Em breve"**. A arquitetura é modular (`lib/cards-*.js` por
+  família): novos jogos entram como um motor novo + card no catálogo, sem
+  reconstruir a plataforma. Mãos de cartas são escondidas no servidor (só a
+  sua mão e a quantidade dos outros); salas com convite por link, salas
+  abertas, jogo rápido, completar a mesa com o computador, revanche na
+  mesma sala, pontos uma vez por partida e histórico para todos. Quem sair
+  no meio de um jogo de cartas é substituído pelo computador.
+- **Truco Mineiro e Gaudério:** dupla 2x2, manilhas fixas (Mineiro:
+  4♣ > 7♥ > A♠ > 7♦; Gaudério: A♠ > A♣ > 7♠ > 7♦), truco/seis/nove/doze,
+  placar até 12, mão de onze simplificada (vale 3, sem pedir truco).
+  Simplificação documentada: o Gaudério **não tem flor nem envido** nesta
+  versão.
+- **Poker (Hold'em, Omaha e 5 Card Draw):** 2 a 6 jogadores, **fichas de
+  pontos** (1000 iniciais, blinds 10/20, sem dinheiro), apostar/pagar/
+  aumentar/correr/all-in com side pots, partida de até 30 mãos ou até
+  sobrar um jogador com fichas. Omaha usa exatamente 2 cartas da mão + 3 da
+  mesa; Draw troca até 3 cartas entre duas rodadas de aposta.
+  Simplificações documentadas na tela: all-in curto reabre a rodada; ruas
+  restantes abrem sozinhas quando só restam all-ins; sem ante/rebuy.
+- **Buraco Aberto/Fechado/STBL e Canastra:** dupla 2x2, 11 cartas, 2
+  baralhos + coringas, mortos, baixar sequências/trincas (STBL só
+  sequências), canastra limpa 200 / suja 100, bater só com canastra,
+  partida até 1500. Aberto mostra o topo do lixo; fechado pega o lixo sem
+  ver. Simplificações documentadas: sem mínimo p/ baixar, sem bônus de
+  bater nem multa de morto, canastra sem 3 vermelhos e aceita trincas.
+- **Cacheta:** 2 a 6 jogadores, 9 cartas, coringa pela vira (valor seguinte)
+  + JK, bater declarando com 3 jogos. Com 5–6 jogadores usam-se 2 baralhos.
+- **Sueca:** dupla 2x2, trunfo, seguir naipe (renúncia recusada), Ás=11 e
+  7=10 (120 pontos/mão), partida até 4 jogos (91+ vale 2, 120 vale 4).
+- **Copas:** 4 jogadores, passar 3 cartas (direção gira), evitar ♥ e a Q♠,
+  atirar na lua vale −26, partida até alguém passar de 100. Sem proibição
+  de pontos na 1ª vaza (documentado).
+- **Escopa:** 2 jogadores ou dupla com 4, capturar somando 15 (captura
+  obrigatória), escopa vale ponto, contagem com primiera completa, até 11.
+- **Paciência Spider (2 naipes) e FreeCell:** solo, desfazer, novo jogo,
+  movimentos/tempo. Spider: sequências K→Ás do mesmo naipe, comprar linha
+  sem coluna vazia. FreeCell: limite clássico de pilha por espaços livres,
+  sem garantia de solução na distribuição.
 - **Truco Paulista:** dupla 2x2 (parceiros de frente, 1+3 contra 2+4), salas
   com convite, salas abertas, jogo rápido e computador completando a mesa
   (contra o computador: você + parceiro bot contra 2 bots). Baralho de 40
@@ -189,7 +224,7 @@ npm start
 Abra `http://localhost:3000`, crie seu perfil, crie uma sala e abra o link de
 convite numa janela anônima (ou outro navegador) para simular o convidado.
 
-Para rodar os testes automáticos (jogos clássicos + Fase 1 CARTAS/SINUCA):
+Para rodar os testes automáticos (clássicos + cartas completas + sinuca; testes por família em `test/cards-*.test.js` e ponta a ponta em `test/smoke.js`):
 
 ```bash
 npm test
@@ -258,12 +293,18 @@ hospedagem, adicione o domínio personalizado. A hospedagem mostra um registro
 arena-dos-jogos-publica/
 ├── server.js          # servidor web + API + banco SQLite
 ├── lib/engine.js      # regras dos jogos clássicos (validação no servidor)
-├── lib/cards-pool.js  # Fase 1: truco, blackjack, pife, klondike, sinuca bola 8
+├── lib/cards-pool.js  # truco paulista, blackjack, pife, klondike, sinuca bola 8
+├── lib/cards-truco.js # truco mineiro e gaudério
+├── lib/cards-poker.js # hold'em, omaha, 5 card draw
+├── lib/cards-meld.js  # buraco aberto/fechado/STBL, cacheta, canastra
+├── lib/cards-trick.js # sueca, copas, escopa
+├── lib/cards-solitaire.js # spider e freecell
 ├── public/
 │   ├── index.html     # página do site
 │   ├── style.css      # visual preto / verde neon / dourado
 │   └── app.js         # telas e tabuleiros
-├── test/smoke.js      # testes automáticos (npm test)
+├── test/smoke.js      # testes ponta a ponta (npm test roda tudo)
+├── test/cards-*.test.js # testes de motor por família de cartas
 ├── package.json
 └── README.md          # este guia
 ```

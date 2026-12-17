@@ -1,1 +1,13 @@
-{"description": "Arena dos Jogos — plataforma gratuita de jogos online valendo pontos (clássicos, cartas e sinuca).", "engines": {"node": ">=22"}, "name": "arena-dos-jogos", "private": true, "scripts": {"start": "node server.js", "test": "node test/smoke.js"}, "version": "1.0.0"}
+{
+  "description": "Arena dos Jogos — plataforma gratuita de jogos online valendo pontos (clássicos, 19 jogos de cartas e sinuca).",
+  "engines": {
+    "node": ">=22"
+  },
+  "name": "arena-dos-jogos",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/cards-truco.test.js && node test/cards-poker.test.js && node test/cards-meld.test.js && node test/cards-trick.test.js && node test/cards-solitaire.test.js && node test/smoke.js"
+  },
+  "version": "1.0.0"
+}
