@@ -170,7 +170,7 @@ function nav(active) {
   const item = (id, icon, label) => `<button class="${active === id ? 'sel' : ''}" onclick="go('${id}')"><span class="ic">${icon}</span>${label}</button>`;
   return `<div class="bottomnav"><div class="inner">${item('home','🏠','Início')}${item('lobby','🎮','Jogos')}${item('ranking','🏆','Ranking')}${item('history','🕘','Histórico')}</div></div>`;
 }
-window.go = (s) => { stopPoll(); screen = s; room = null; selFrom = selTile = null; selCards = new Set(); history.replaceState(null, '', '/'); render(); };
+window.go = (s) => { stopPoll(); $app.classList.remove('pool-mode'); screen = s; room = null; selFrom = selTile = null; selCards = new Set(); history.replaceState(null, '', '/'); render(); };
 function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
 
 // ------------------------------------------------------------------ perfil
@@ -678,20 +678,27 @@ function renderRoom(scrollTop = true) {
       </div>`;
   } else {
     body = renderBoard(false) + `
-      <div class="row mt">
+      <div class="row ${room.game === 'sinuca8' ? 'pool-actions' : 'mt'}">
         <button class="btn-ghost" onclick="resign()">${room.maxPlayers > 2 && room.mode === 'online' ? '🚪 Sair da sala' : '🏳️ Desistir'}</button>
         ${room.mode === 'online' && room.maxPlayers === 2 ? '<button class="btn-ghost" onclick="claimAbandon()">⏰ Adversário sumiu</button>' : ''}
       </div>`;
   }
+  // Sinuca em partida: modo imersivo — mesa o maior possível, sem o
+  // cabeçalho VS gigante nem o menu inferior roubando espaço da mesa.
+  const poolLive = room.game === 'sinuca8' && room.status === 'playing' && s && !s.finished;
+  $app.classList.toggle('pool-mode', !!poolLive);
   $app.innerHTML = `
     <div class="topbar">
       <button class="btn-ghost btn-sm" onclick="go('home')">← Início</button>
       <strong>${GAMES[room.game].icon} ${GAMES[room.game].name}</strong>
-      <span class="gold" style="font-weight:900">${room.league}</span>
+      <span style="display:flex;gap:8px;align-items:center">
+        ${poolLive ? '<button class="btn-ghost btn-sm pool-fs-btn" onclick="poolFullscreen()" aria-label="Tela cheia">⛶ Tela cheia</button>' : ''}
+        <span class="gold" style="font-weight:900">${room.league}</span>
+      </span>
     </div>
-    ${playersHeader()}
+    ${poolLive ? '' : playersHeader()}
     ${body}
-    ${nav('lobby')}`;
+    ${poolLive ? '' : nav('lobby')}`;
   if (scrollTop) window.scrollTo(0, 0);
 }
 
@@ -1488,10 +1495,38 @@ let poolShooting = false;
 const POOL_COLORS = { 1: '#f6c90e', 2: '#1d4ed8', 3: '#dc2626', 4: '#6d28d9', 5: '#f97316', 6: '#15803d', 7: '#7f1d1d', 8: '#111827' };
 function poolBallColor(n) { return POOL_COLORS[n > 8 ? n - 8 : n] || '#fff'; }
 // Geometria da vista: mesa lógica 1000x500 (servidor) dentro do trilho de madeira.
-const POOL_VIEW = { W: 1120, H: 600, rail: 56 };
-const poolMapX = (x) => POOL_VIEW.rail + (x / 1000) * (POOL_VIEW.W - POOL_VIEW.rail * 2);
-const poolMapY = (y) => POOL_VIEW.rail + (y / 500) * (POOL_VIEW.H - POOL_VIEW.rail * 2);
-const poolScale = (POOL_VIEW.W - POOL_VIEW.rail * 2) / 1000;
+// No celular em pé a mesa GIRA (comprimento na vertical) para ocupar a tela
+// inteira e as bolas ficarem grandes; deitado/desktop, mesa horizontal.
+function poolView() {
+  const portrait = window.innerHeight >= window.innerWidth;
+  return portrait
+    ? { W: 600, H: 1120, rail: 56, portrait: true }
+    : { W: 1120, H: 600, rail: 56, portrait: false };
+}
+// Ponto lógico (x: 0..1000 comprimento, y: 0..500 largura) -> tela do canvas.
+function poolPt(x, y) {
+  const v = poolView();
+  return v.portrait
+    ? [v.rail + (y / 500) * (v.W - v.rail * 2), v.rail + (x / 1000) * (v.H - v.rail * 2)]
+    : [v.rail + (x / 1000) * (v.W - v.rail * 2), v.rail + (y / 500) * (v.H - v.rail * 2)];
+}
+const poolScale = (1120 - 56 * 2) / 1000; // igual nas duas orientações
+// Girar o celular / entrar em tela cheia redesenha a mesa na nova orientação.
+let poolResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(poolResizeTimer);
+  poolResizeTimer = setTimeout(() => {
+    const canvas = document.getElementById('poolCanvas');
+    if (canvas && room?.game === 'sinuca8' && canvas.dataset.portrait !== String(poolView().portrait))
+      renderRoom(false);
+  }, 180);
+});
+window.poolFullscreen = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { toast('Tela cheia não disponível neste navegador — a mesa já está no tamanho máximo.'); }
+};
 
 function poolRoundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -1504,7 +1539,7 @@ function poolRoundRect(ctx, x, y, w, h, r) {
 }
 
 function drawPoolBall(ctx, b, scale = 1) {
-  const x = poolMapX(b.x), y = poolMapY(b.y), r = 15 * poolScale * scale;
+  const [x, y] = poolPt(b.x, b.y); const r = 15 * poolScale * scale;
   if (r <= 0.5) return;
   // Sombra
   ctx.fillStyle = 'rgba(0,0,0,.38)';
@@ -1608,19 +1643,19 @@ function drawPoolCue(ctx, cue, angle, power, extraPull = 0) {
     const b = { x: cue.x - dx * to, y: cue.y - dy * to };
     ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.moveTo(poolMapX(a.x + px * wFrom), poolMapY(a.y + py * wFrom));
-    ctx.lineTo(poolMapX(b.x + px * wTo), poolMapY(b.y + py * wTo));
-    ctx.lineTo(poolMapX(b.x - px * wTo), poolMapY(b.y - py * wTo));
-    ctx.lineTo(poolMapX(a.x - px * wFrom), poolMapY(a.y - py * wFrom));
+    ctx.moveTo(...poolPt(a.x + px * wFrom, a.y + py * wFrom));
+    ctx.lineTo(...poolPt(b.x + px * wTo, b.y + py * wTo));
+    ctx.lineTo(...poolPt(b.x - px * wTo, b.y - py * wTo));
+    ctx.lineTo(...poolPt(a.x - px * wFrom, a.y - py * wFrom));
     ctx.closePath(); ctx.fill();
   };
   // Sombra do taco
   ctx.save();
   ctx.translate(5, 7);
   ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineCap = 'round'; ctx.lineWidth = 9;
-  ctx.beginPath(); ctx.moveTo(poolMapX(tip.x), poolMapY(tip.y)); ctx.lineTo(poolMapX(butt.x), poolMapY(butt.y)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(...poolPt(tip.x, tip.y)); ctx.lineTo(...poolPt(butt.x, butt.y)); ctx.stroke();
   ctx.restore();
-  const wood = ctx.createLinearGradient(poolMapX(tip.x), poolMapY(tip.y), poolMapX(butt.x), poolMapY(butt.y));
+  const wood = ctx.createLinearGradient(...poolPt(tip.x, tip.y), ...poolPt(butt.x, butt.y));
   wood.addColorStop(0, '#f2d5a0'); wood.addColorStop(0.45, '#d9a05b'); wood.addColorStop(0.62, '#8a4b16');
   seg(gap, gap + len * 0.58, 2.6, 4.6, wood); // vareta
   seg(gap + len * 0.58, gap + len * 0.96, 4.6, 6.4, '#1f2937'); // empunhadura
@@ -1632,7 +1667,8 @@ function drawPoolCue(ctx, cue, angle, power, extraPull = 0) {
 
 function drawPool(canvas, balls, aim, opts = {}) {
   const ctx = canvas.getContext('2d');
-  const { W, H, rail } = POOL_VIEW;
+  const { W, H, rail, portrait } = poolView();
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; canvas.dataset.portrait = String(portrait); }
   ctx.clearRect(0, 0, W, H);
   // --- Trilho de madeira trabalhada
   const wood = ctx.createLinearGradient(0, 0, W, H);
@@ -1667,7 +1703,7 @@ function drawPool(canvas, balls, aim, opts = {}) {
   ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 2;
   poolRoundRect(ctx, rail - 22, rail - 22, W - (rail - 22) * 2, H - (rail - 22) * 2, 26); ctx.stroke();
   // --- Feltro verde vivo com degradê e vinheta
-  const felt = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, W * 0.62);
+  const felt = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, Math.max(W, H) * 0.62);
   felt.addColorStop(0, '#17a74b'); felt.addColorStop(0.55, '#0d8a3c'); felt.addColorStop(1, '#06652b');
   ctx.fillStyle = felt;
   ctx.fillRect(rail, rail, W - rail * 2, H - rail * 2);
@@ -1682,13 +1718,16 @@ function drawPool(canvas, balls, aim, opts = {}) {
   }
   // linha de saída + semicírculo + pontos da mesa
   ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(poolMapX(250), rail); ctx.lineTo(poolMapX(250), H - rail); ctx.stroke();
-  ctx.beginPath(); ctx.arc(poolMapX(250), poolMapY(250), 72 * poolScale, Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(...poolPt(250, 0)); ctx.lineTo(...poolPt(250, 500)); ctx.stroke();
+  ctx.beginPath();
+  if (portrait) ctx.arc(...poolPt(250, 250), 72 * poolScale, Math.PI, Math.PI * 2);
+  else ctx.arc(...poolPt(250, 250), 72 * poolScale, Math.PI / 2, Math.PI * 1.5);
+  ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,.55)';
   for (const [sx, sy] of [[250, 250], [500, 250], [700, 250]]) {
-    ctx.beginPath(); ctx.arc(poolMapX(sx), poolMapY(sy), 4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(...poolPt(sx, sy), 4, 0, Math.PI * 2); ctx.fill();
   }
-  const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.66);
+  const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.max(W, H) * 0.66);
   vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,.34)');
   ctx.fillStyle = vig; ctx.fillRect(rail, rail, W - rail * 2, H - rail * 2);
   ctx.restore();
@@ -1704,16 +1743,18 @@ function drawPool(canvas, balls, aim, opts = {}) {
     ctx.restore();
   };
   for (const f of [0.125, 0.25, 0.375, 0.625, 0.75, 0.875]) {
-    diamond(poolMapX(f * 1000), rail / 2 + 2);
-    diamond(poolMapX(f * 1000), H - rail / 2 - 2);
+    const along = poolPt(f * 1000, 250)[portrait ? 1 : 0];
+    if (portrait) { diamond(rail / 2 + 2, along); diamond(W - rail / 2 - 2, along); }
+    else { diamond(along, rail / 2 + 2); diamond(along, H - rail / 2 - 2); }
   }
   for (const f of [0.25, 0.5, 0.75]) {
-    diamond(rail / 2 + 2, poolMapY(f * 500));
-    diamond(W - rail / 2 - 2, poolMapY(f * 500));
+    const along = poolPt(500, f * 500)[portrait ? 0 : 1];
+    if (portrait) { diamond(along, rail / 2 + 2); diamond(along, H - rail / 2 - 2); }
+    else { diamond(rail / 2 + 2, along); diamond(W - rail / 2 - 2, along); }
   }
   // --- Caçapas escuras com aro de couro e filete dourado
   for (const [px, py] of [[0, 0], [500, 0], [1000, 0], [0, 500], [500, 500], [1000, 500]]) {
-    const x = poolMapX(px), y = poolMapY(py);
+    const [x, y] = poolPt(px, py);
     ctx.fillStyle = '#2b1608';
     ctx.beginPath(); ctx.arc(x, y, 31, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 2.5;
@@ -1734,34 +1775,34 @@ function drawPool(canvas, balls, aim, opts = {}) {
     ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 3;
     ctx.beginPath();
-    ctx.moveTo(poolMapX(cue.x), poolMapY(cue.y));
-    ctx.lineTo(poolMapX(ghost.x), poolMapY(ghost.y));
+    ctx.moveTo(...poolPt(cue.x, cue.y));
+    ctx.lineTo(...poolPt(ghost.x, ghost.y));
     ctx.stroke();
     ctx.shadowBlur = 0;
     if (target) {
       // bola fantasma no ponto do contato
       ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.arc(poolMapX(ghost.x), poolMapY(ghost.y), 15 * poolScale, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(...poolPt(ghost.x, ghost.y), 15 * poolScale, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
       // direção prevista da bola alvo
       const ox = target.x + guide.objectDir.x * 120, oy = target.y + guide.objectDir.y * 120;
       ctx.strokeStyle = target.n === 8 ? '#f8fafc' : poolBallColor(target.n);
       ctx.lineWidth = 3.5;
-      ctx.beginPath(); ctx.moveTo(poolMapX(target.x), poolMapY(target.y)); ctx.lineTo(poolMapX(ox), poolMapY(oy)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(...poolPt(target.x, target.y)); ctx.lineTo(...poolPt(ox, oy)); ctx.stroke();
       ctx.fillStyle = ctx.strokeStyle;
-      ctx.beginPath(); ctx.arc(poolMapX(ox), poolMapY(oy), 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(...poolPt(ox, oy), 5, 0, Math.PI * 2); ctx.fill();
       // desvio previsto da branca
       if (guide.cueDir) {
         ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 6]);
         ctx.beginPath();
-        ctx.moveTo(poolMapX(ghost.x), poolMapY(ghost.y));
-        ctx.lineTo(poolMapX(ghost.x + guide.cueDir.x * 72), poolMapY(ghost.y + guide.cueDir.y * 72));
+        ctx.moveTo(...poolPt(ghost.x, ghost.y));
+        ctx.lineTo(...poolPt(ghost.x + guide.cueDir.x * 72, ghost.y + guide.cueDir.y * 72));
         ctx.stroke();
         ctx.setLineDash([]);
       }
     } else {
       ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(poolMapX(ghost.x), poolMapY(ghost.y), 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(...poolPt(ghost.x, ghost.y), 9, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.restore();
     drawPoolCue(ctx, guide.cue, aim.angle, aim.power, opts.cuePull || 0);
@@ -1799,8 +1840,15 @@ window.poolAimAt = (ev) => {
   const canvas = document.getElementById('poolCanvas');
   if (!canvas || !room?.state) return;
   const rect = canvas.getBoundingClientRect();
-  const x = (((ev.clientX - rect.left) / rect.width) * POOL_VIEW.W - POOL_VIEW.rail) / (POOL_VIEW.W - POOL_VIEW.rail * 2) * 1000;
-  const y = (((ev.clientY - rect.top) / rect.height) * POOL_VIEW.H - POOL_VIEW.rail) / (POOL_VIEW.H - POOL_VIEW.rail * 2) * 500;
+  const v = poolView();
+  const fx = ((ev.clientX - rect.left) / rect.width) * v.W;
+  const fy = ((ev.clientY - rect.top) / rect.height) * v.H;
+  const x = v.portrait
+    ? ((fy - v.rail) / (v.H - v.rail * 2)) * 1000
+    : ((fx - v.rail) / (v.W - v.rail * 2)) * 1000;
+  const y = v.portrait
+    ? ((fx - v.rail) / (v.W - v.rail * 2)) * 500
+    : ((fy - v.rail) / (v.H - v.rail * 2)) * 500;
   const s = room.state;
   if (s.phase === 'place' && s.turn === room.seat && !s.finished) {
     if (ev.type === 'pointerdown') sendMove({ action: 'placeCue', x: Math.round(x), y: Math.round(y) });
@@ -1848,17 +1896,19 @@ function boardSinuca(s, finished) {
     const left = balls ? balls.filter((n) => !s.balls.find((b) => b.n === n)?.pocketed).length : null;
     const onEight = balls && left === 0;
     return `<div class="pool-player${!finished && s.turn === seat ? ' turn' : ''}">
-      <div class="pool-player-head">
-        <span class="pool-avatar">${isBotSeat(seat) ? '🤖' : esc((name(seat) || '?')[0].toUpperCase())}</span>
-        <span class="pool-player-name">${name(seat)}${seat === room.seat ? ' (você)' : ''}</span>
-        ${!finished && s.turn === seat ? '<span class="pool-turn-tag">NA VEZ</span>' : ''}
+      <span class="pool-avatar">${isBotSeat(seat) ? '🤖' : esc((name(seat) || '?')[0].toUpperCase())}</span>
+      <div class="pool-player-main">
+        <div class="pool-player-head">
+          <span class="pool-player-name">${name(seat)}${seat === room.seat ? ' (você)' : ''}</span>
+          ${!finished && s.turn === seat ? '<span class="pool-turn-tag">NA VEZ</span>' : ''}
+        </div>
+        <div class="pool-player-group">${balls
+          ? `${s.groups[seat] === 'lisas' ? 'Lisas 1–7' : 'Listadas 9–15'}${onEight ? ' · <strong class="gold">agora a 8! 🎱</strong>' : ` · faltam ${left}`}`
+          : 'Mesa aberta · 1ª bola define o grupo'}</div>
       </div>
-      <div class="pool-player-group">${balls
-        ? `${s.groups[seat] === 'lisas' ? 'Lisas 1–7' : 'Listadas 9–15'}${onEight ? ' · <strong class="gold">agora a 8! 🎱</strong>' : ` · faltam ${left}`}`
-        : 'Mesa aberta'}</div>
       <div class="pool-minis">${balls
         ? balls.map((n) => poolMiniBall(n, !!s.balls.find((b) => b.n === n)?.pocketed)).join('') + (onEight ? poolMiniBall(8, false) : '')
-        : '<span class="pool-open-tag">🎱 1ª bola define o grupo</span>'}</div>
+        : ''}</div>
     </div>`;
   };
   const wins = s.session?.wins || [0, 0];
@@ -1895,6 +1945,12 @@ function boardSinuca(s, finished) {
     }
     poolSyncPower();
   }, 30);
+  const view = poolView();
+  const status = finished ? ''
+    : s.phase === 'place' && myTurn ? '🎱 Bola na mão: toque na mesa onde quer colocar a branca.'
+    : s.message ? esc(s.message)
+    : myTurn ? '🟢 Sua vez: arraste na mesa para mirar, ajuste a força e taque.'
+    : '⏳ Vez do adversário...';
   return `<div class="card pool-card">
     <div class="pool-scoreboard">
       ${panel(room.seat)}
@@ -1905,8 +1961,10 @@ function boardSinuca(s, finished) {
       </div>
       ${panel(1 - room.seat)}
     </div>
+    ${status ? `<div class="pool-status" title="${status}">${status}</div>` : ''}
     <div class="pool-stage">
-      <canvas id="poolCanvas" width="${POOL_VIEW.W}" height="${POOL_VIEW.H}" class="pool-canvas"
+      <canvas id="poolCanvas" width="${view.W}" height="${view.H}" data-portrait="${view.portrait}"
+        class="pool-canvas ${view.portrait ? 'portrait' : 'landscape'}"
         onpointerdown="poolAimAt(event)" onpointermove="if(event.buttons||event.pointerType==='mouse')poolAimAt(event)"></canvas>
       <div class="pool-side${myTurn && s.phase === 'aim' ? '' : ' off'}">
         <div class="pool-power-label">FORÇA</div>
@@ -1923,13 +1981,12 @@ function boardSinuca(s, finished) {
         <button class="pool-shoot" onclick="poolShoot()" ${myTurn && s.phase === 'aim' ? '' : 'disabled'}>🎱<br>TACAR</button>
       </div>
     </div>
-    ${finished ? '' : myTurn && s.phase === 'place'
-      ? '<p class="center gold" style="font-weight:900">🎱 Bola na mão: toque na mesa onde quer colocar a branca.</p>'
-      : myTurn ? '<p class="center muted" style="font-size:.92rem">Arraste na mesa para mirar — a linha mostra a trajetória e a direção da bola alvo. Ajuste a <strong>força</strong> na barra lateral (o taco puxa para trás) e aperte <strong>TACAR</strong>.</p>'
-      : '<p class="center muted">⏳ Aguardando a tacada do adversário...</p>'}
-    <p class="center muted" style="font-size:.88rem">Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
-    Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário.
-    A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.</p>
+    <details class="pool-rules"><summary>📖 Regras da Bola 8</summary>
+      <p>Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
+      Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário.
+      A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.
+      Arraste na mesa para mirar — a linha mostra a trajetória e a direção da bola alvo; ajuste a força na barra lateral e aperte <strong>TACAR</strong>.</p>
+    </details>
   </div>`;
 }
 
