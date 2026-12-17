@@ -986,6 +986,100 @@ async function main() {
         poolBot.data.status === 'playing' && poolBot.data.state.balls.length === 16);
     }
 
+    // ===== Cartas completas: os 15 jogos que faltavam =====
+    {
+      const cardsAppJs = await (await fetch(`${BASE}/app.js`)).text();
+      check('cartas completas: catálogo com todos os jogos jogáveis',
+        ['trucoMineiro', 'trucoGaucho', 'holdem', 'omaha', 'draw5', 'buracoAberto',
+         'buracoFechado', 'buracoSTBL', 'cacheta', 'canastra', 'sueca', 'copas',
+         'escopa', 'spider', 'freecell'].every((id) => cardsAppJs.includes(`'${id}'`)));
+
+      const chooseMove = (view) => {
+        const s = view.state;
+        const legal = (s.legalMoves || []).filter((m) =>
+          !(m.action === 'meld' && !m.indexes) && !(m.action === 'move' && !m.from));
+        if (!legal.length) return null;
+        const by = (a) => legal.find((m) => m.action === a);
+        if (s.phase === 'handEnd') return by('nextHand');
+        if (s.phase === 'pass') return { action: 'pass', indexes: [0, 1, 2] };
+        if (s.phase === 'draw' && view.game === 'draw5') return { action: 'discard', indexes: [] };
+        return by('check') || by('call') || by('drawStock') || by('accept')
+          || legal.find((m) => m.action === 'discard' && m.declare)
+          || by('play') || by('discard') || by('fold') || legal[0];
+      };
+      const newCardGames = ['trucoMineiro', 'trucoGaucho', 'holdem', 'omaha', 'draw5',
+        'buracoAberto', 'buracoFechado', 'buracoSTBL', 'cacheta', 'canastra',
+        'sueca', 'copas', 'escopa'];
+      for (const game of newCardGames) {
+        const p = (await call('POST', '/api/players', null, { name: `Cartas ${game}`.slice(0, 24) })).data;
+        let view = (await call('POST', '/api/rooms', p.token, { game, league: 'Bronze', mode: 'bot' })).data;
+        const startedOk = view.status === 'playing' && !!view.state && Array.isArray(view.state.myHand);
+        let steps = 0, sawHandEnd = false, error = null;
+        while (view.status === 'playing' && !view.state.finished && steps < 700) {
+          if (view.state.phase === 'handEnd') sawHandEnd = true;
+          const mv = chooseMove(view);
+          if (!mv) break;
+          const res = await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: mv });
+          if (res.status !== 200) { error = res.data.error; break; }
+          view = res.data; steps++;
+          if (sawHandEnd && steps > 3) break; // mão completa já provada; não precisa ir até o fim da partida
+        }
+        check(`${game} contra computadores: mesa montada e mão avançou sem erro`,
+          startedOk && steps > 0 && !error,
+          error || `${steps} jogadas, fase ${view.state?.phase}, finished=${!!view.state?.finished}`);
+        if (view.state?.finished) {
+          const meAfter = (await call('GET', '/api/me', p.token)).data;
+          const expected = 100 + (view.state.draw ? 10
+            : (view.state.winningSeats ? view.state.winningSeats.includes(view.seat) : view.state.winner === view.seat) ? 30 : 5);
+          check(`${game}: pontos da partida uma única vez`, meAfter.points === expected,
+            `${meAfter.points} pts (esperado ${expected})`);
+          const again = await call('POST', `/api/rooms/${view.code}/rematch`, p.token, {});
+          check(`${game}: revanche continua na mesma sala`,
+            again.data.code === view.code && again.data.state.round === 2 && !again.data.state.finished);
+        }
+      }
+      // Paciências solo novas
+      for (const game of ['spider', 'freecell']) {
+        const p = (await call('POST', '/api/players', null, { name: `Solo ${game}` })).data;
+        let view = (await call('POST', '/api/rooms', p.token, { game, league: 'Bronze', mode: 'bot' })).data;
+        const cols = game === 'spider' ? 10 : 8;
+        check(`${game}: solo com ${cols} colunas`, view.status === 'playing' && view.state.tableau.length === cols);
+        if (game === 'spider' && view.state.stockCount) {
+          const dealt = await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'deal' } });
+          check('spider: comprar linha distribui e desfazer volta',
+            dealt.status === 200 && dealt.data.state.stockCount === view.state.stockCount - 10);
+          view = (await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'undo' } })).data;
+          check('spider: desfazer devolve a linha ao monte', view.state.stockCount === 50);
+        } else {
+          const bad = await call('POST', `/api/rooms/${view.code}/move`, p.token,
+            { move: { action: 'move', from: { type: 'tableau', index: 0, cardIndex: 0 }, to: { type: 'foundation', index: 0 } } });
+          check('freecell: movimento ilegal é recusado (ou Ás sobe)', [200, 400].includes(bad.status));
+          const fresh = await call('POST', `/api/rooms/${view.code}/move`, p.token, { move: { action: 'newGame' } });
+          check('freecell: novo jogo redistribui 8 colunas',
+            fresh.status === 200 && fresh.data.state.tableau.length === 8 && fresh.data.state.moves === 0);
+        }
+      }
+      // Online: poker 2 humanos sem completar; sueca completa a dupla com bots
+      {
+        const a = (await call('POST', '/api/players', null, { name: 'PokerA' })).data;
+        const b = (await call('POST', '/api/players', null, { name: 'PokerB' })).data;
+        const created = await call('POST', '/api/rooms', a.token, { game: 'holdem', league: 'Bronze', mode: 'online' });
+        await call('POST', `/api/rooms/${created.data.code}/join`, b.token, {});
+        const started = await call('POST', `/api/rooms/${created.data.code}/start`, a.token, { fillBots: false });
+        check('holdem online: 2 humanos começam, mão alheia escondida',
+          started.data.status === 'playing' && started.data.playerCount === 2
+          && started.data.state.myHand.length === 2 && !started.data.state.hands);
+        const c = (await call('POST', '/api/players', null, { name: 'SuecaA' })).data;
+        const d = (await call('POST', '/api/players', null, { name: 'SuecaB' })).data;
+        const sRoom = await call('POST', '/api/rooms', c.token, { game: 'sueca', league: 'Bronze', mode: 'online' });
+        await call('POST', `/api/rooms/${sRoom.data.code}/join`, d.token, {});
+        const sStarted = await call('POST', `/api/rooms/${sRoom.data.code}/start`, c.token, {});
+        check('sueca online: computador completa a mesa de 4 (dupla 2x2)',
+          sStarted.data.status === 'playing' && sStarted.data.players.length === 4
+          && sStarted.data.state.myHand.length === 10);
+      }
+    }
+
     // Bingo contra o computador: bolinha sozinha e revanche na mesma sala.
     const botBingo = (await call('POST', '/api/players', null, { name: 'BingoBot' })).data;
     const bbRoom = await call('POST', '/api/rooms', botBingo.token, { game: 'bingo', league: 'Bronze', mode: 'bot' });
