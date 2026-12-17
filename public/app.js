@@ -13,29 +13,67 @@ const GAMES = {
   pife: { name: 'Pife', icon: '🂢' },
   klondike: { name: 'Paciência Klondike', icon: '♠️' },
   sinuca8: { name: 'Sinuca Bola 8', icon: '🎱' },
+  trucoMineiro: { name: 'Truco Mineiro', icon: '🃏' },
+  trucoGaucho: { name: 'Truco Gaudério', icon: '🃏' },
+  holdem: { name: "Poker Texas Hold'em", icon: '♠️' },
+  omaha: { name: 'Poker Omaha', icon: '♥️' },
+  draw5: { name: 'Poker 5 Card Draw', icon: '♦️' },
+  buracoAberto: { name: 'Buraco Aberto', icon: '🂡' },
+  buracoFechado: { name: 'Buraco Fechado', icon: '🂱' },
+  buracoSTBL: { name: 'Buraco STBL', icon: '🂢' },
+  cacheta: { name: 'Cacheta', icon: '🂣' },
+  canastra: { name: 'Canastra', icon: '🂤' },
+  sueca: { name: 'Sueca', icon: '🂥' },
+  copas: { name: 'Copas', icon: '🂦' },
+  escopa: { name: 'Escopa', icon: '🂧' },
+  spider: { name: 'Paciência Spider', icon: '🕷️' },
+  freecell: { name: 'FreeCell', icon: '🂨' },
+};
+const SOLO_GAMES = ['blackjack', 'klondike', 'spider', 'freecell'];
+const TEAM_GAMES = ['truco', 'trucoMineiro', 'trucoGaucho', 'buracoAberto', 'buracoFechado', 'buracoSTBL', 'canastra', 'sueca'];
+const MULTI_GAMES = ['bingo', 'ludo', 'domino', 'truco', 'pife', 'trucoMineiro', 'trucoGaucho',
+  'holdem', 'omaha', 'draw5', 'buracoAberto', 'buracoFechado', 'buracoSTBL', 'cacheta',
+  'canastra', 'sueca', 'copas', 'escopa'];
+const HAND_GAMES = MULTI_GAMES.filter((g) => !['bingo', 'ludo', 'domino'].includes(g));
+const GAME_DESC = {
+  trucoMineiro: 'Dupla 2x2, manilhas fixas (zap 4♣ é a maior). Peça truco até o doze; placar até 12.',
+  trucoGaucho: 'Dupla 2x2, manilhas fixas gaúchas. Nesta versão sem flor e envido; placar até 12.',
+  holdem: "Poker com fichas de pontos (sem dinheiro): 2 cartas na mão, 5 na mesa, blinds 10/20. Mesa de 2 a 6; partida de até 30 mãos.",
+  omaha: 'Poker com fichas de pontos: 4 cartas na mão, use exatamente 2 + 3 da mesa. Mesa de 2 a 6.',
+  draw5: 'Poker clássico com fichas de pontos: 5 cartas, aposte, troque até 3 e aposte de novo. Mesa de 2 a 6.',
+  buracoAberto: 'Dupla 2x2, lixo aberto: baixe sequências/trincas, faça canastra, pegue o morto e bata. Até 1500 pontos.',
+  buracoFechado: 'Dupla 2x2, lixo fechado (pega sem ver): canastras, morto e batida. Até 1500 pontos.',
+  buracoSTBL: 'Buraco só com sequências (sem trincas), dupla 2x2, canastras e morto. Até 1500 pontos.',
+  cacheta: 'De 2 a 6 jogadores: 9 cartas, coringa pela vira. Bata com 3 jogos declarando no descarte.',
+  canastra: 'Dupla 2x2: sequências e trincas, canastra limpa vale 200 e suja 100, morto e batida. Até 1500.',
+  sueca: 'Dupla 2x2, 10 cartas, trunfo e seguir naipe. Ás vale 11 e o 7 vale 10; primeiro a 4 jogos.',
+  copas: '4 jogadores: passe 3 cartas, evite copas e a dama de espadas (13 pontos). Passou de 100, acaba.',
+  escopa: 'Capture cartas da mesa somando 15. Escopa vale ponto! 2 jogadores ou dupla com 4. Até 11 pontos.',
+  spider: 'Paciência solo de 2 naipes: monte sequências K→Ás do mesmo naipe. Compre linha quando travar.',
+  freecell: 'Paciência solo: 4 células livres e fundações Ás→Rei. Quase todo jogo tem solução — pense bem!',
 };
 const CLASSIC_GAMES = ['velha', 'damas', 'domino', 'xadrez', 'ludo', 'bingo'];
-// Catálogo das categorias (Fase 1: jogáveis marcados; os demais "Em breve").
+// Catálogo das categorias: CARTAS completa e jogável; SINUCA com Bola 8 jogável e demais "Em breve".
 const CARD_CATALOG = [
   ['truco', '🃏', 'Truco Paulista', 'Dupla 2x2, vira e manilha. Peça truco, seis, nove e doze!', true],
-  [null, '🃏', 'Truco Mineiro', 'Manilhas fixas e mão de dez.', false],
-  [null, '🃏', 'Truco Gaudério', 'O truco do sul, com flor e envido.', false],
-  [null, '♠️', "Poker Texas Hold'em", 'Duas cartas na mão e cinco na mesa.', false],
-  [null, '♥️', 'Poker Omaha', 'Quatro cartas na mão, muita ação.', false],
-  [null, '♦️', 'Poker 5 Card Draw', 'O poker clássico de trocar cartas.', false],
-  [null, '🂡', 'Buraco Aberto', 'Canastras com descarte aberto.', false],
-  [null, '🂱', 'Buraco Fechado', 'Descarte fechado, mais estratégia.', false],
-  [null, '🂢', 'Buraco STBL', 'A versão sem tranca do buraco.', false],
+  ['trucoMineiro', '🃏', 'Truco Mineiro', 'Manilhas fixas: o zap 4♣ manda!', true],
+  ['trucoGaucho', '🃏', 'Truco Gaudério', 'O truco do sul, manilhas fixas.', true],
+  ['holdem', '♠️', "Poker Texas Hold'em", 'Duas cartas na mão e cinco na mesa.', true],
+  ['omaha', '♥️', 'Poker Omaha', 'Quatro cartas na mão, muita ação.', true],
+  ['draw5', '♦️', 'Poker 5 Card Draw', 'O poker clássico de trocar cartas.', true],
+  ['buracoAberto', '🂡', 'Buraco Aberto', 'Canastras com descarte aberto.', true],
+  ['buracoFechado', '🂱', 'Buraco Fechado', 'Descarte fechado, mais estratégia.', true],
+  ['buracoSTBL', '🂢', 'Buraco STBL', 'Só sequências, sem trincas.', true],
   ['pife', '🂢', 'Pife', '9 cartas: compre, descarte e bata com 3 jogos.', true],
-  [null, '🂣', 'Cacheta', 'Parente do pife, com coringa.', false],
-  [null, '🂤', 'Canastra', 'Forme canastras limpas e sujas.', false],
+  ['cacheta', '🂣', 'Cacheta', 'Parente do pife, com coringa.', true],
+  ['canastra', '🂤', 'Canastra', 'Forme canastras limpas e sujas.', true],
   ['blackjack', '🂡', 'Blackjack (21)', 'Contra a banca: chegue perto de 21 sem estourar.', true],
-  [null, '🂥', 'Sueca', 'Duplas e bisca de trunfo.', false],
-  [null, '🂦', 'Copas', 'Evite copas e a dama de espadas.', false],
-  [null, '🂧', 'Escopa', 'Capture cartas somando 15.', false],
+  ['sueca', '🂥', 'Sueca', 'Duplas e bisca de trunfo.', true],
+  ['copas', '🂦', 'Copas', 'Evite copas e a dama de espadas.', true],
+  ['escopa', '🂧', 'Escopa', 'Capture cartas somando 15.', true],
   ['klondike', '♠️', 'Paciência Klondike', 'A paciência clássica, solo e relaxante.', true],
-  [null, '🕷️', 'Paciência Spider', 'Duas pilhas de cartas para organizar.', false],
-  [null, '🂨', 'FreeCell', 'Quatro células livres para pensar.', false],
+  ['spider', '🕷️', 'Paciência Spider', 'Sequências K→Ás de 2 naipes.', true],
+  ['freecell', '🂨', 'FreeCell', 'Quatro células livres para pensar.', true],
 ];
 const POOL_CATALOG = [
   ['sinuca8', '🎱', 'Sinuca Bola 8', 'Lisas contra listadas. A 8 só por último!', true],
@@ -60,6 +98,7 @@ let room = null;
 let pollTimer = null;
 let selFrom = null;
 let selTile = null;
+let selCards = new Set(); // cartas selecionadas (poker troca, buraco, copas...)
 let bingoAutoMark = true; // marcação automática da cartela (dá pra desligar e marcar na mão)
 let bingoManual = new Set();
 let bingoManualKey = null;
@@ -131,7 +170,7 @@ function nav(active) {
   const item = (id, icon, label) => `<button class="${active === id ? 'sel' : ''}" onclick="go('${id}')"><span class="ic">${icon}</span>${label}</button>`;
   return `<div class="bottomnav"><div class="inner">${item('home','🏠','Início')}${item('lobby','🎮','Jogos')}${item('ranking','🏆','Ranking')}${item('history','🕘','Histórico')}</div></div>`;
 }
-window.go = (s) => { stopPoll(); screen = s; room = null; selFrom = selTile = null; history.replaceState(null, '', '/'); render(); };
+window.go = (s) => { stopPoll(); screen = s; room = null; selFrom = selTile = null; selCards = new Set(); history.replaceState(null, '', '/'); render(); };
 function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
 
 // ------------------------------------------------------------------ perfil
@@ -196,7 +235,7 @@ async function renderHome() {
       <button class="category-card cards-cat" onclick="go('cards')">
         <div class="cat-icon">🃏</div>
         <strong>CARTAS</strong>
-        <small>Truco, Pife, Blackjack, Paciência e mais</small>
+        <small>Truco, Poker, Buraco, Sueca e mais — 19 jogos!</small>
       </button>
       <button class="category-card pool-cat" onclick="go('pool')">
         <div class="cat-icon">🎱</div>
@@ -239,10 +278,11 @@ async function renderLobby() {
         <button class="league ${name === selLeague ? 'sel' : ''}" onclick="selLeague='${name}';render()">${name}<small>${pts} pts</small></button>`).join('')}
     </div>
     <div class="card">
-      ${['blackjack', 'klondike'].includes(selGame)
-        ? `<button class="btn" onclick="createRoom('bot')">${selGame === 'blackjack' ? '🂡 Sentar na mesa do 21' : '♠️ Começar a paciência'}</button>`
+      ${SOLO_GAMES.includes(selGame)
+        ? `<button class="btn" onclick="createRoom('bot')">${GAMES[selGame].icon} ${selGame === 'blackjack' ? 'Sentar na mesa do 21' : 'Começar a paciência'}</button>`
         : '<button class="btn" onclick="createRoom(\'quick\')">⚡ Jogo Rápido Online</button>'}
-      <p class="muted center" style="font-size:.9rem">${selGame === 'truco'
+      <p class="muted center" style="font-size:.9rem">${GAME_DESC[selGame] ? GAME_DESC[selGame]
+        : selGame === 'truco'
         ? 'Dupla 2x2 (parceiros de frente). Entre numa sala aberta ou crie e convide: o computador completa a mesa até 4. Vira define a manilha; placar até 12.'
         : selGame === 'pife'
         ? 'De 2 a 4 jogadores. Compre do monte ou do descarte, descarte e bata com 3 jogos (trincas ou sequências).'
@@ -259,8 +299,8 @@ async function renderLobby() {
         : selGame === 'domino'
         ? 'Você entra numa sala de dominó aberta (até 4 jogadores) ou cria uma e aguarda a galera. O anfitrião começa e escolhe: individual ou em dupla (2x2)!'
         : 'Procuramos um adversário na mesma liga. Se não houver ninguém, você aguarda na sala.'}</p>
-      ${['blackjack', 'klondike'].includes(selGame) ? '' : `<button class="btn-outline" onclick="createRoom('online')">${selGame === 'bingo' ? '🔗 Criar sala de bingo e convidar a galera' : selGame === 'ludo' ? '🔗 Criar sala de ludo e convidar a galera' : selGame === 'domino' ? '🔗 Criar sala de dominó e convidar a galera' : selGame === 'truco' ? '🔗 Criar sala de truco e convidar a galera' : selGame === 'pife' ? '🔗 Criar sala de pife e convidar a galera' : selGame === 'sinuca8' ? '🔗 Criar sala de sinuca e convidar amigo' : '🔗 Criar sala e convidar amigo'}</button>`}
-      <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">${selGame === 'ludo' ? '🤖 Jogar sozinho (você + 3 computadores)' : selGame === 'truco' ? '🤖 Jogar com computadores (você + parceiro bot)' : selGame === 'pife' ? '🤖 Jogar com computadores (mesa de 4)' : selGame === 'blackjack' ? '🂡 Jogar contra a banca' : selGame === 'klondike' ? '♠️ Jogar paciência solo' : '🤖 Jogar contra o computador'}</button></div>
+      ${SOLO_GAMES.includes(selGame) ? '' : `<button class="btn-outline" onclick="createRoom('online')">🔗 Criar sala de ${GAMES[selGame].name} e convidar</button>`}
+      <div class="mt"><button class="btn-ghost" style="width:100%" onclick="createRoom('bot')">${selGame === 'ludo' ? '🤖 Jogar sozinho (você + 3 computadores)' : TEAM_GAMES.includes(selGame) ? '🤖 Jogar com computadores (você + parceiro bot)' : MULTI_GAMES.includes(selGame) ? '🤖 Jogar com computadores (mesa de 4)' : selGame === 'blackjack' ? '🂡 Jogar contra a banca' : SOLO_GAMES.includes(selGame) ? '♠️ Jogar paciência solo' : '🤖 Jogar contra o computador'}</button></div>
     </div>
     <div class="card">
       <h3>Salas abertas de ${GAMES[selGame].name}</h3>
@@ -293,7 +333,7 @@ window.joinRoom = joinRoom;
 
 // ------------------------------------------------------------------ sala/partida
 function enterRoom() {
-  screen = 'room'; selFrom = selTile = null;
+  screen = 'room'; selFrom = selTile = null; selCards = new Set();
   history.replaceState(null, '', '/sala/' + room.code);
   render();
   stopPoll();
@@ -318,14 +358,15 @@ async function pollRoom() {
 async function sendMove(move, silent = false) {
   try {
     room = await api(`/api/rooms/${room.code}/move`, { method: 'POST', body: { move } });
-    selFrom = selTile = null;
+    selFrom = selTile = null; selCards = new Set();
     renderRoom(false);
     if (room.status === 'finished' || room.state?.finished) refreshMe();
   } catch (e) { if (!silent) toast(e.message); }
 }
 window.sendMove = sendMove;
+window.toggleSelCard = (i) => { if (selCards.has(i)) selCards.delete(i); else selCards.add(i); renderRoom(false); };
 window.resign = async () => {
-  const multi = ['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game) && room.mode === 'online';
+  const multi = MULTI_GAMES.includes(room.game) && room.mode === 'online';
   if (!confirm(multi ? `Sair desta sala de ${GAMES[room.game].name.toLowerCase()}? O jogo continua para os outros.` : 'Desistir desta partida?')) return;
   try {
     room = await api(`/api/rooms/${room.code}/resign`, { method: 'POST', body: {} });
@@ -335,7 +376,7 @@ window.resign = async () => {
   } catch (e) { toast(e.message); }
 };
 window.rematchNow = async () => {
-  try { room = await api(`/api/rooms/${room.code}/rematch`, { method: 'POST', body: {} }); selFrom = selTile = null; renderRoom(false); }
+  try { room = await api(`/api/rooms/${room.code}/rematch`, { method: 'POST', body: {} }); selFrom = selTile = null; selCards = new Set(); renderRoom(false); }
   catch (e) { toast(e.message); }
 };
 // Sair da sessão avisando o servidor (encerra a revanche pendente p/ o outro).
@@ -392,11 +433,11 @@ function sessionLine() {
   const ses = s.session || { wins: [0, 0], draws: 0 };
   const round = s.round || 1;
   if (round <= 1 && !ses.draws && !ses.wins.some((w) => w)) return '';
-  if (room.game === 'truco') {
+  if (TEAM_GAMES.includes(room.game)) {
     const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
     return `<div class="center muted" style="font-weight:800">
       Rodada ${round} · Duplas: ${name(0)} + ${name(2)} <strong>${ses.wins[0] || 0}</strong>
-      × <strong>${ses.wins[2] || 0}</strong> ${name(1)} + ${name(3)}
+      × <strong>${ses.wins[1] || 0}</strong> ${name(1)} + ${name(3)}
     </div>`;
   }
   if (room.game === 'domino' && s.teamMode) {
@@ -407,7 +448,7 @@ function sessionLine() {
       ${ses.draws ? `· ${ses.draws} empate${ses.draws > 1 ? 's' : ''}` : ''}
     </div>`;
   }
-  if (['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game) && (room.players || []).length > 2) {
+  if (MULTI_GAMES.includes(room.game) && (room.players || []).length > 2) {
     const placar = (room.players || []).map((pl) => `${esc(pl.name)} ${ses.wins[pl.seat] || 0}`).join(' · ');
     return `<div class="center muted" style="font-weight:800">
       Rodada ${round} · Placar da sessão: ${placar}
@@ -429,7 +470,7 @@ function multiPlayersHeader() {
   const s = room.state;
   const isLudo = room.game === 'ludo';
   const isDomino = room.game === 'domino';
-  const isCards = room.game === 'truco' || room.game === 'pife';
+  const isCards = HAND_GAMES.includes(room.game);
   const chips = (room.players || []).map((pl) => {
     const color = isLudo ? LUDO_COLORS[pl.seat] : null;
     const isTurn = (isLudo || isDomino || isCards) && s && !s.finished && s.turn === pl.seat;
@@ -442,7 +483,7 @@ function multiPlayersHeader() {
       ${pl.isMe ? '<br><span class="muted" style="font-size:.78rem">(você)</span>' : ''}
       ${pl.left ? '<br><span class="muted" style="font-size:.78rem">saiu</span>' : ''}
       ${isTurn ? `<br><span class="green" style="font-size:.78rem;font-weight:900">${isDomino ? '🁢' : isCards ? '🃏' : '🎲'} vez dele(a)</span>` : ''}
-      ${room.game === 'truco' ? `<br><span class="muted" style="font-size:.78rem">${pl.seat % 2 === room.seat % 2 ? (pl.isMe ? 'sua dupla' : '🤝 seu parceiro') : 'dupla adversária'}</span>` : ''}
+      ${TEAM_GAMES.includes(room.game) ? `<br><span class="muted" style="font-size:.78rem">${pl.seat % 2 === room.seat % 2 ? (pl.isMe ? 'sua dupla' : '🤝 seu parceiro') : 'dupla adversária'}</span>` : ''}
       ${isCards && pl.cardCount !== null && pl.cardCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">🂠 ${pl.cardCount} carta${pl.cardCount === 1 ? '' : 's'}</span>` : ''}
       ${isDomino && s?.teamMode ? `<br><span class="muted" style="font-size:.78rem">${pl.seat % 2 === room.seat % 2 ? (pl.isMe ? 'sua dupla' : '🤝 seu parceiro') : 'dupla adversária'}</span>` : ''}
       ${isDomino && pl.tileCount !== null && pl.tileCount !== undefined ? `<br><span class="muted" style="font-size:.78rem">🁢 ${pl.tileCount} pedra${pl.tileCount === 1 ? '' : 's'}</span>` : ''}
@@ -460,7 +501,7 @@ function multiPlayersHeader() {
         : s?.finished ? ''
         : isCards ? (s.turn === room.seat
             ? '<span class="turn-pill">🟢 Sua vez!</span>'
-            : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')}${room.game === 'truco' && s.turn % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}</span>`)
+            : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')}${TEAM_GAMES.includes(room.game) && s.turn % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}</span>`)
         : isDomino ? (s.turn === room.seat
             ? '<span class="turn-pill">🟢 Sua vez!</span>'
             : `<span class="turn-pill wait-pill">⏳ Vez de ${esc(turnPlayer?.name || 'outro jogador')}${s.teamMode && s.turn % 2 === room.seat % 2 ? ' (seu parceiro)' : ''}</span>`)
@@ -473,12 +514,12 @@ function multiPlayersHeader() {
     </div>`;
 }
 function playersHeader() {
-  if (['bingo', 'ludo', 'truco', 'pife'].includes(room.game)) return multiPlayersHeader();
+  if (MULTI_GAMES.includes(room.game)) return multiPlayersHeader();
   if (room.game === 'domino' && (room.mode === 'online' || (room.players || []).length > 2)) return multiPlayersHeader();
-  if (room.game === 'blackjack' || room.game === 'klondike') {
+  if (SOLO_GAMES.includes(room.game)) {
     const s = room.state;
     return `<div class="center mt">
-      <span class="turn-pill">${room.game === 'blackjack' ? '🂡 Você contra a banca' : '♠️ Paciência solo'}</span>
+      <span class="turn-pill">${room.game === 'blackjack' ? '🂡 Você contra a banca' : `${GAMES[room.game].icon} Paciência solo`}</span>
       ${s?.message ? `<div class="gold mt" style="font-weight:800">${esc(s.message)}</div>` : ''}
     </div>${sessionLine()}`;
   }
@@ -512,12 +553,12 @@ function renderRoom(scrollTop = true) {
       <p class="muted">${room.status === 'expired' ? 'Esta sala expirou. Crie uma nova e convide de novo!' : 'O anfitrião cancelou esta sala.'}</p>
       <button class="btn mt" onclick="go('lobby')">Voltar aos jogos</button>
     </div>`;
-  } else if (room.status === 'waiting' && ['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game)) {
+  } else if (room.status === 'waiting' && MULTI_GAMES.includes(room.game)) {
     const isLudo = room.game === 'ludo';
     const isDomino = room.game === 'domino';
-    const isTruco = room.game === 'truco';
+    const isTruco = TEAM_GAMES.includes(room.game);
     const isPife = room.game === 'pife';
-    const label = isLudo ? 'LUDO' : isDomino ? 'DOMINÓ' : isTruco ? 'TRUCO' : isPife ? 'PIFE' : 'BINGO';
+    const label = GAMES[room.game].name.toUpperCase();
     body = `
       <div class="card center" style="border-color:var(--gold)">
         <div class="muted" style="letter-spacing:.25em;font-weight:800">SALA DE ${label} · CÓDIGO</div>
@@ -526,11 +567,12 @@ function renderRoom(scrollTop = true) {
         Mande o <strong style="color:var(--text)">link de convite</strong>: quem abrir cai direto aqui — só escolhe o nome e entra.</p>
         <p style="font-weight:900">👥 Já estão na sala (${room.playerCount}/${room.maxPlayers}):<br>
           ${(room.players || []).filter((pl) => !pl.left).map((pl) =>
-            ((isDomino || isTruco || isPife) ? `${pl.seat + 1}. ` : '') + esc(pl.name) + (pl.isHost ? ' 👑' : '')
+            ((isDomino || HAND_GAMES.includes(room.game)) ? `${pl.seat + 1}. ` : '') + esc(pl.name) + (pl.isHost ? ' 👑' : '')
             + (isTruco ? ` <span class="muted">(dupla ${pl.seat % 2 === 0 ? '1' : '2'})</span>` : '')
             + (isLudo ? ` <span style="color:${LUDO_COLORS[pl.seat].hex}">● ${LUDO_COLORS[pl.seat].name}</span>` : '')
           ).join('<br>')}</p>
         ${isTruco ? '<p class="muted" style="font-size:.9rem">Dupla <strong>2x2</strong>: jogadores <strong>1 + 3</strong> contra <strong>2 + 4</strong> (parceiros de frente, pela ordem de entrada). O computador completa a mesa até 4 se faltar gente.</p>' : ''}
+        ${GAME_DESC[room.game] && !isTruco ? `<p class="muted" style="font-size:.9rem">${GAME_DESC[room.game]}</p>` : ''}
         ${isPife ? '<p class="muted" style="font-size:.9rem">De <strong>2 a 4 jogadores</strong>. O anfitrião pode completar a mesa com o computador.</p>' : ''}
         ${isDomino ? '<p class="muted" style="font-size:.9rem">Modo: o anfitrião escolhe ao começar — <strong>individual</strong> (2 a 4 jogadores, cada um por si) ou <strong>em dupla 2x2</strong> (jogadores <strong>1 + 3</strong> contra <strong>2 + 4</strong>, pela ordem de entrada; o computador completa a mesa se faltar gente).</p>' : ''}
         <button class="btn" onclick="shareInvite()">🔗 Compartilhar convite</button>
@@ -539,16 +581,15 @@ function renderRoom(scrollTop = true) {
           ? `${isDomino ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
                <input type="checkbox" id="teamMode" style="width:22px;height:22px">
                Jogar em dupla (2x2) 🤝</label>` : ''}
-             ${(isLudo || isDomino || isPife) ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
+             ${room.game !== 'bingo' && !isTruco ? `<label class="mt" style="display:flex;gap:10px;align-items:center;justify-content:center;font-weight:800;cursor:pointer">
                <input type="checkbox" id="fillBots" checked style="width:22px;height:22px">
                Completar a mesa até 4 com o computador 🤖</label>` : ''}
-             <div class="mt"><button class="btn-gold" ${room.game === 'bingo' && room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startMulti()">${isLudo ? '🎲 Começar o ludo' : isDomino ? '🁢 Começar o dominó' : isTruco ? '🃏 Começar o truco' : isPife ? '🂢 Começar o pife' : '🎱 Começar o bingo'}</button></div>
+             <div class="mt"><button class="btn-gold" ${room.game === 'bingo' && room.playerCount < 2 ? 'disabled style="opacity:.55"' : ''} onclick="startMulti()">${GAMES[room.game].icon} Começar: ${GAMES[room.game].name}</button></div>
              <p class="muted" style="font-size:.88rem">${room.playerCount < 2
-               ? (isLudo || isDomino || isTruco || isPife ? 'Você pode começar só com computadores ou chamar a galera pelo link.'
-                         : 'Chame pelo menos mais 1 jogador para começar. (Ou jogue contra o computador no lobby.)')
-               : isLudo ? 'Quando começar, ninguém mais entra nesta partida. Quem não completar a mesa, o computador preenche se a opção estiver marcada.'
-               : isDomino ? 'Quando começar, ninguém mais entra nesta partida. Em dupla, parceiros ficam um de frente pro outro (1 + 3 contra 2 + 4) e o computador completa a mesa se faltar gente.'
-               : 'Quando começar, ninguém mais entra nesta rodada e a bolinha sorteia sozinha.'}</p>`
+               ? (room.game === 'bingo' ? 'Chame pelo menos mais 1 jogador para começar. (Ou jogue contra o computador no lobby.)'
+                         : 'Você pode começar só com computadores ou chamar a galera pelo link.')
+               : room.game === 'bingo' ? 'Quando começar, ninguém mais entra nesta rodada e a bolinha sorteia sozinha.'
+               : 'Quando começar, ninguém mais entra nesta partida.'}</p>`
           : `<p class="gold" style="font-weight:900">⏳ Aguardando o anfitrião (${esc(room.hostName)}) começar...</p>`}
         <div class="mt"><button class="btn-outline" onclick="resign()">${room.isHost ? 'Cancelar sala' : 'Sair da sala'}</button></div>
         <p class="muted" style="font-size:.88rem">A sala de espera expira em 15 minutos sem ninguém entrar.</p>
@@ -585,7 +626,7 @@ function renderRoom(scrollTop = true) {
     const oppAccepted = !!r?.accepts?.[1 - room.seat];
     const secsLeft = r ? Math.max(0, Math.ceil((r.deadline - Date.now()) / 1000)) : 0;
     let actions = '';
-    if (['bingo', 'ludo', 'domino', 'truco', 'pife'].includes(room.game) && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
+    if (MULTI_GAMES.includes(room.game) && room.status === 'playing' && r && !r.expired && r.declinedBy === null) {
       const wantCount = (r.accepts || []).filter(Boolean).length;
       actions = room.isHost || room.mode === 'bot'
         ? `<button class="btn mt" onclick="rematchNow()">▶ Jogar novamente</button>
@@ -629,7 +670,7 @@ function renderRoom(scrollTop = true) {
     body = `
       <div class="card victory">
         <div class="big">${s.draw ? '🤝' : iWon ? '🏆' : '💪'}</div>
-        <h2>${s.draw ? 'EMPATE!' : (s.teamMode || room.game === 'truco') && iWon ? 'SUA DUPLA VENCEU! 🤝' : iWon ? 'VOCÊ VENCEU!' : (s.teamMode || room.game === 'truco') ? 'A OUTRA DUPLA VENCEU' : room.maxPlayers > 2 && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
+        <h2>${s.draw ? 'EMPATE!' : (s.teamMode || TEAM_GAMES.includes(room.game)) && iWon ? 'SUA DUPLA VENCEU! 🤝' : iWon ? 'VOCÊ VENCEU!' : (s.teamMode || TEAM_GAMES.includes(room.game)) ? 'A OUTRA DUPLA VENCEU' : room.maxPlayers > 2 && room.winnerName ? `🏆 ${esc(room.winnerName)} venceu!` : 'DERROTA'}</h2>
         <p class="muted">${s.draw ? 'Rodada empatada.' : iWon ? `+${room.winPoints} pontos para você${s.teamMode ? ' e seu parceiro' : ''}!` : '+5 pontos de participação. A próxima é sua!'}</p>
         ${sessionLine()}
         ${renderBoard(true)}
@@ -669,6 +710,14 @@ function renderBoard(finished) {
     case 'pife': return boardPife(s, finished);
     case 'klondike': return boardKlondike(s, finished);
     case 'sinuca8': return boardSinuca(s, finished);
+    case 'trucoMineiro': case 'trucoGaucho': return boardTruco(s, finished);
+    case 'holdem': case 'omaha': case 'draw5': return boardPoker(s, finished);
+    case 'buracoAberto': case 'buracoFechado': case 'buracoSTBL': case 'canastra': return boardMeld(s, finished);
+    case 'cacheta': return boardCacheta(s, finished);
+    case 'sueca': case 'copas': return boardTrick(s, finished);
+    case 'escopa': return boardEscopa(s, finished);
+    case 'spider': return boardSpider(s, finished);
+    case 'freecell': return boardFreecell(s, finished);
   }
   return '';
 }
@@ -1258,11 +1307,14 @@ function boardTruco(s, finished) {
       ${name(0)} + ${name(2)} <strong>contra</strong> ${name(1)} + ${name(3)} · primeiro a 12
     </div>
     <div class="truco-table mt">
-      <div class="center">
+      ${s.vira ? `<div class="center">
         <div class="muted" style="font-size:.85rem;font-weight:800">VIRA</div>
         ${playingCard(s.vira)}
         <div class="gold" style="font-weight:900;font-size:.9rem">Manilha: ${s.manilha}</div>
-      </div>
+      </div>` : `<div class="center">
+        <div class="muted" style="font-size:.85rem;font-weight:800">MANILHAS FIXAS</div>
+        <div class="gold" style="font-weight:900;font-size:.95rem">${room.game === 'trucoMineiro' ? '4♣ &gt; 7♥ &gt; A♠ &gt; 7♦' : 'A♠ &gt; A♣ &gt; 7♠ &gt; 7♦'}</div>
+      </div>`}
       <div class="truco-trick">
         ${(s.trick.length ? s.trick : (s.lastTrick?.cards || [])).map((t) => `
           <div class="center"><div class="muted" style="font-size:.78rem;font-weight:800">${name(t.seat)}</div>${playingCard(t.card, { small: true })}</div>`).join('')
@@ -1280,8 +1332,7 @@ function boardTruco(s, finished) {
       })).join('') || '<span class="muted">Sem cartas nesta mão.</span>'}
     </div>
     ${actions}
-    <p class="center muted" style="font-size:.88rem">Manilhas são as cartas logo acima da vira (paus &gt; copas &gt; espadas &gt; ouros).
-    Mão vale 1; truco 3, seis 6, nove 9, doze 12. Na mão de onze (dupla com 11) a mão vale 3 e não pode pedir truco.</p>
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || 'Manilhas são as cartas logo acima da vira (paus > copas > espadas > ouros). Mão vale 1; truco 3, seis 6, nove 9, doze 12. Na mão de onze (dupla com 11) a mão vale 3 e não pode pedir truco.')}</p>
   </div>`;
 }
 
@@ -1552,6 +1603,340 @@ function boardSinuca(s, finished) {
     <p class="center muted" style="font-size:.88rem">Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
     Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário.
     A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.</p>
+  </div>`;
+}
+
+
+// --- Poker (Hold'em / Omaha / 5 Card Draw) — fichas de pontos, sem dinheiro
+const POKER_PHASE = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River',
+  preDraw: 'Apostas (antes da troca)', draw: 'Troca de cartas', postDraw: 'Apostas (depois da troca)', handEnd: 'Fim da mão' };
+window.pokerRaise = () => {
+  const v = Number(document.getElementById('raiseAmt')?.value);
+  if (!v || v <= 0) return toast('Digite quanto quer colocar no aumento.');
+  sendMove({ action: 'raise', amount: v });
+};
+window.pokerDiscard = () => sendMove({ action: 'discard', indexes: [...selCards].sort((a, b) => a - b) });
+function boardPoker(s, finished) {
+  const myTurn = !finished && s.turn === room.seat;
+  const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+  const legal = s.legalMoves || [];
+  const raise = legal.find((m) => m.action === 'raise' && !m.allIn);
+  const allIn = legal.find((m) => m.action === 'raise' && m.allIn);
+  let actions = '';
+  if (!finished && s.phase === 'handEnd') {
+    actions = `<button class="btn-gold mt" onclick="sendMove({action:'nextHand'})">▶ Próxima mão</button>`;
+  } else if (myTurn && s.phase === 'draw') {
+    actions = `<p class="center muted">Toque nas cartas que quer trocar (até 3) e confirme. Sem selecionar, mantém a mão.</p>
+      <div class="center"><button class="btn-gold" onclick="pokerDiscard()">🔄 Trocar ${selCards.size} carta${selCards.size === 1 ? '' : 's'}</button></div>`;
+  } else if (myTurn) {
+    actions = `<div class="row mt" style="flex-wrap:wrap">
+      ${legal.some((m) => m.action === 'fold') ? `<button class="btn-outline" onclick="sendMove({action:'fold'})">🏃 Correr</button>` : ''}
+      ${legal.some((m) => m.action === 'check') ? `<button class="btn" onclick="sendMove({action:'check'})">✋ Passar (check)</button>` : ''}
+      ${legal.some((m) => m.action === 'call') ? `<button class="btn" onclick="sendMove({action:'call'})">✅ Pagar ${s.toCall ?? ''}</button>` : ''}
+      ${allIn ? `<button class="btn-gold" onclick="sendMove({action:'raise',amount:${allIn.amount}})">🔥 ALL-IN (${allIn.amount})</button>` : ''}
+    </div>
+    ${raise ? `<div class="row mt" style="align-items:center">
+      <input type="number" id="raiseAmt" value="${raise.minAmount}" min="${raise.minAmount}" max="${raise.maxAmount}" step="10" style="flex:1">
+      <button class="btn-gold" style="flex:1" onclick="pokerRaise()">⬆️ Aumentar (mín. ${raise.minAmount})</button>
+    </div>
+    <p class="center muted" style="font-size:.85rem">O valor é o total de fichas que você coloca nesta ação.</p>` : ''}`;
+  }
+  return `<div class="card felt">
+    <div class="center" style="font-weight:900">💰 Pote: <span class="gold">${s.pot} fichas</span>
+      <span class="muted">· mão ${s.handNumber}/${s.maxHands} · ${POKER_PHASE[s.phase] || s.phase} · blinds ${s.smallBlind}/${s.bigBlind}</span></div>
+    <div class="poker-seats mt">
+      ${(s.stacks || []).map((stack, seat) => `<div class="poker-seat ${s.turn === seat && !finished ? 'turn' : ''} ${s.folded?.[seat] ? 'folded' : ''}">
+        <strong>${name(seat)}${seat === room.seat ? ' (você)' : ''}</strong>
+        ${seat === s.dealer ? ' <span class="gold" title="dealer">Ⓓ</span>' : ''}
+        <br><span class="gold" style="font-weight:900">${stack} fichas</span>
+        ${s.bets?.[seat] ? `<br><span class="muted">aposta: ${s.bets[seat]}</span>` : ''}
+        ${s.folded?.[seat] ? '<br><span class="muted">correu</span>' : s.allIn?.[seat] ? '<br><strong class="gold">ALL-IN</strong>' : ''}
+        ${s.active?.[seat] === false && !s.folded?.[seat] ? '<br><span class="muted">sem fichas</span>' : ''}
+      </div>`).join('')}
+    </div>
+    ${room.game !== 'draw5' ? `<h4 class="center" style="margin:14px 0 6px">Mesa</h4>
+    <div class="hand-row">${(s.board || []).map((c) => playingCard(c)).join('')
+      || '<span class="muted">As cartas da mesa aparecem no flop.</span>'}</div>` : ''}
+    ${s.revealedHands?.some(Boolean) ? `<h4 class="center mt">Mãos reveladas</h4>
+      ${s.revealedHands.map((h, seat) => h ? `<div class="center muted" style="font-size:.9rem;font-weight:800">${name(seat)}</div>
+        <div class="hand-row small-hand">${h.map((c) => playingCard(c, { small: true })).join('')}</div>` : '').join('')}` : ''}
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas</h4>
+    <div class="hand-row">
+      ${(s.myHand || []).map((c, i) => playingCard(c, {
+        sel: selCards.has(i),
+        onclick: myTurn && s.phase === 'draw' ? `toggleSelCard(${i})` : '',
+      })).join('') || '<span class="muted">Sem cartas nesta mão.</span>'}
+    </div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
+  </div>`;
+}
+
+// --- Buraco / Canastra (dupla) e Cacheta
+window.meldSelected = () => {
+  if (selCards.size < 3) return toast('Selecione pelo menos 3 cartas para baixar o jogo.');
+  sendMove({ action: 'meld', indexes: [...selCards].sort((a, b) => a - b) });
+};
+window.meldDiscard = () => {
+  if (selCards.size !== 1) return toast('Selecione exatamente 1 carta para descartar.');
+  sendMove({ action: 'discard', index: [...selCards][0] });
+};
+window.meldAdd = (meldIndex) => {
+  if (selCards.size !== 1) return toast('Selecione 1 carta da sua mão e toque no jogo da sua dupla para acrescentar.');
+  sendMove({ action: 'addToMeld', meldIndex, index: [...selCards][0] });
+};
+function boardMeld(s, finished) {
+  const myTurn = !finished && s.turn === room.seat;
+  const myTeam = room.seat % 2;
+  const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+  let actions = '';
+  if (!finished && s.phase === 'handEnd') {
+    actions = `<button class="btn-gold mt" onclick="sendMove({action:'nextHand'})">▶ Próxima mão</button>`;
+  } else if (myTurn && s.phase === 'draw') {
+    actions = `<div class="row mt">
+      <button class="btn" onclick="sendMove({action:'drawStock'})">🂠 Comprar do monte (${s.stockCount})</button>
+      <button class="btn-outline" onclick="sendMove({action:'drawDiscard'})" ${s.discardCount ? '' : 'disabled style="opacity:.5"'}>♻️ Pegar o lixo inteiro (${s.discardCount})</button>
+    </div>`;
+  } else if (myTurn) {
+    actions = `<p class="center muted">Toque nas cartas para selecionar: baixe jogos de 3+, acrescente num jogo da sua dupla ou descarte 1 para passar.</p>
+      <div class="row mt" style="flex-wrap:wrap">
+        <button class="btn-gold" onclick="meldSelected()">⬇️ Baixar jogo (${selCards.size} selecionada${selCards.size === 1 ? '' : 's'})</button>
+        <button class="btn" onclick="meldDiscard()">🗑️ Descartar selecionada</button>
+      </div>`;
+  }
+  const meldsHtml = (team) => (s.melds?.[team] || []).length
+    ? s.melds[team].map((m, mi) => `<div class="meld-row" ${myTurn && s.phase === 'play' && team === myTeam ? `onclick="meldAdd(${mi})" role="button" title="Acrescentar a carta selecionada"` : ''}>
+        <div class="hand-row small-hand" style="justify-content:flex-start">${m.cards.map((c) => playingCard(c, { small: true })).join('')}</div>
+        <span class="muted" style="font-size:.82rem;font-weight:800">${m.cards.length >= 7 ? '🏆 canastra!' : `${m.cards.length} cartas`}</span>
+      </div>`).join('')
+    : '<p class="muted" style="font-size:.9rem">Nenhum jogo baixado ainda.</p>';
+  return `<div class="card felt">
+    <div class="center" style="font-weight:900">Placar: <span class="gold">${s.score[0]}</span> × <span class="gold">${s.score[1]}</span>
+      <span class="muted">· mão ${s.handNumber} · meta ${s.target} · ${name(0)}+${name(2)} contra ${name(1)}+${name(3)}</span></div>
+    <div class="row mt" style="justify-content:center;gap:26px">
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">MONTE (${s.stockCount})</div>
+        <div class="pcard back">👑</div></div>
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">LIXO (${s.discardCount})</div>
+        ${s.discardTop ? playingCard(s.discardTop) : s.discardCount ? '<div class="pcard back">👑</div>' : '<div class="pcard empty"></div>'}
+        ${room.game === 'buracoFechado' && s.discardCount ? '<div class="muted" style="font-size:.8rem">fechado</div>' : ''}</div>
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">MORTOS</div>
+        <div style="font-weight:900">${(s.mortoCounts || []).map((n, t) => `dupla ${t + 1}: ${n ? '🂠' : '✅ pego'}`).join('<br>')}</div></div>
+    </div>
+    <h4 class="mt" style="margin-bottom:4px">Jogos da dupla adversária</h4>
+    ${meldsHtml(1 - myTeam)}
+    <h4 class="mt" style="margin-bottom:4px">Jogos da sua dupla ${myTurn && s.phase === 'play' ? '<span class="muted" style="font-size:.85rem">(toque num jogo p/ acrescentar a carta selecionada)</span>' : ''}</h4>
+    ${meldsHtml(myTeam)}
+    ${finished && s.revealedHands ? `<h4 class="center mt">Mãos reveladas</h4>
+      ${s.revealedHands.map((h, seat) => `<div class="center muted" style="font-size:.9rem;font-weight:800">${name(seat)}</div>
+        <div class="hand-row small-hand">${h.map((c) => playingCard(c, { small: true })).join('')}</div>`).join('')}` : ''}
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas (${(s.myHand || []).length})</h4>
+    <div class="hand-row pife-hand">
+      ${(s.myHand || []).map((c, i) => playingCard(c, {
+        small: true, sel: selCards.has(i),
+        onclick: myTurn && s.phase === 'play' ? `toggleSelCard(${i})` : '',
+      })).join('')}
+    </div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
+  </div>`;
+}
+function boardCacheta(s, finished) {
+  const myTurn = !finished && s.turn === room.seat;
+  const canBeatIdx = new Set((s.legalMoves || []).filter((m) => m.canBeat).map((m) => m.index));
+  let actions = '';
+  if (myTurn && s.phase === 'draw') {
+    actions = `<div class="row mt">
+      <button class="btn" onclick="sendMove({action:'drawStock'})">🂠 Comprar do monte (${s.stockCount})</button>
+      <button class="btn-outline" onclick="sendMove({action:'drawDiscard'})" ${s.discardTop ? '' : 'disabled style="opacity:.5"'}>♻️ Pegar o descarte</button>
+    </div>`;
+  } else if (myTurn && s.phase === 'discard') {
+    actions = `<p class="center muted">Toque na carta que quer descartar.${canBeatIdx.size ? ' <strong class="gold">Você pode BATER!</strong> Toque na carta destacada.' : ''}</p>`;
+  }
+  return `<div class="card felt">
+    <div class="row" style="justify-content:center;gap:26px">
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">VIRA</div>
+        ${playingCard(s.vira)}<div class="gold" style="font-weight:900;font-size:.9rem">Coringa: ${s.wildRank} e JK</div></div>
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">MONTE (${s.stockCount})</div>
+        <div class="pcard back">👑</div></div>
+      <div class="center"><div class="muted" style="font-size:.85rem;font-weight:800">DESCARTE</div>
+        ${playingCard(s.discardTop)}</div>
+    </div>
+    ${finished && s.revealedHands ? `<h4 class="center mt">Mãos reveladas</h4>
+      ${s.revealedHands.map((h, seat) => `<div class="center muted" style="font-size:.9rem;font-weight:800">${esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`)}</div>
+        <div class="hand-row small-hand">${h.map((c) => playingCard(c, { small: true })).join('')}</div>`).join('')}` : ''}
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas (${(s.myHand || []).length})</h4>
+    <div class="hand-row pife-hand">
+      ${(s.myHand || []).map((c, i) => playingCard(c, {
+        small: true, sel: canBeatIdx.has(i),
+        onclick: myTurn && s.phase === 'discard'
+          ? `sendMove({action:'discard',index:${i}${canBeatIdx.has(i) ? ',declare:true' : ''}})` : '',
+      })).join('')}
+    </div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
+  </div>`;
+}
+
+// --- Sueca / Copas
+window.copasPass = () => {
+  if (selCards.size !== 3) return toast('Selecione exatamente 3 cartas para passar.');
+  sendMove({ action: 'pass', indexes: [...selCards].sort((a, b) => a - b) });
+};
+function boardTrick(s, finished) {
+  const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+  const isCopas = room.game === 'copas';
+  const myTurn = !finished && s.turn === room.seat;
+  const passPhase = isCopas && s.phase === 'pass' && !finished;
+  const iMustPass = passPhase && (s.pendingPass || []).includes(room.seat);
+  const legalIdx = new Set(myTurn && !passPhase ? (s.legalMoves || []).map((m) => m.index) : []);
+  let actions = '';
+  if (!finished && s.phase === 'handEnd') {
+    actions = `<button class="btn-gold mt" onclick="sendMove({action:'nextHand'})">▶ Próxima mão</button>`;
+  } else if (iMustPass) {
+    actions = `<p class="center muted">Selecione <strong>3 cartas</strong> para passar ${s.passDirection ? `(${esc(s.passDirection)})` : ''}.</p>
+      <div class="center"><button class="btn-gold" onclick="copasPass()">➡️ Passar ${selCards.size}/3 cartas</button></div>`;
+  } else if (passPhase) {
+    actions = '<p class="center muted">⏳ Aguardando os outros passarem as cartas...</p>';
+  } else if (myTurn) {
+    actions = '<p class="center muted">Toque numa carta para jogar (siga o naipe da vaza).</p>';
+  }
+  const trick = (s.trick?.length ? s.trick : (s.lastTrick?.cards || s.lastTrick || []));
+  return `<div class="card felt">
+    <div class="center" style="font-weight:900">
+      ${isCopas
+        ? `Pontos (menor é melhor): ${(s.score || []).map((v, seat) => `${name(seat)} <span class="gold">${v}</span>`).join(' · ')}
+           <span class="muted">· rodada ${s.handNumber} · copas ${s.heartsBroken ? 'abertas ♥' : 'fechadas'}</span>`
+        : `Jogos: <span class="gold">${s.score[0]}</span> × <span class="gold">${s.score[1]}</span>
+           <span class="muted">· mão ${s.handNumber} · pontos da mão ${s.handPoints?.[0] ?? 0} × ${s.handPoints?.[1] ?? 0} · primeiro a ${s.targetGames || 4} jogos</span>`}
+    </div>
+    ${!isCopas && s.trumpCard ? `<div class="center mt"><span class="muted" style="font-weight:800;font-size:.85rem">TRUNFO ${esc(s.trumpSuit || '')}</span><br>${playingCard(s.trumpCard, { small: true })}</div>` : ''}
+    <h4 class="center" style="margin:14px 0 6px">Vaza ${s.trickNumber ? s.trickNumber : ''}</h4>
+    <div class="truco-trick">
+      ${(Array.isArray(trick) ? trick : []).map((t) => `
+        <div class="center"><div class="muted" style="font-size:.78rem;font-weight:800">${name(t.seat)}</div>${playingCard(t.card, { small: true })}</div>`).join('')
+        || '<p class="muted center">Mesa vazia — quem começa joga a primeira carta.</p>'}
+    </div>
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas (${(s.myHand || []).length})</h4>
+    <div class="hand-row pife-hand">
+      ${(s.myHand || []).map((c, i) => playingCard(c, {
+        small: true, sel: selCards.has(i),
+        onclick: iMustPass ? `toggleSelCard(${i})`
+          : myTurn && legalIdx.has(i) ? `sendMove({action:'play',index:${i}})` : '',
+      })).join('')}
+    </div>
+    ${myTurn && !passPhase && legalIdx.size < (s.myHand || []).length
+      ? '<p class="center muted" style="font-size:.85rem">Só dá para jogar carta do naipe da vaza (renúncia é recusada).</p>' : ''}
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
+  </div>`;
+}
+
+// --- Escopa
+function boardEscopa(s, finished) {
+  const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+  const myTurn = !finished && s.turn === room.seat;
+  const team = (s.handCounts?.length) === 4;
+  let actions = '';
+  if (!finished && s.phase === 'handEnd') {
+    actions = `<button class="btn-gold mt" onclick="sendMove({action:'nextHand'})">▶ Próxima mão</button>`;
+  } else if (myTurn) {
+    actions = `<p class="center muted">Escolha a jogada: capturar somando <strong>15</strong> é obrigatório quando dá.</p>
+      <div class="center" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">
+      ${(s.legalMoves || []).map((m) => `<button class="btn-outline btn-sm" onclick="sendMove({action:'play',index:${m.index},capture:${JSON.stringify(m.capture || [])}})">
+        Jogar ${m.card.r}${m.card.s}${m.capture?.length ? ` e capturar ${(m.captureCards || []).map((c) => c.r + c.s).join(' + ')}` : ' na mesa'}${m.escopa ? ' 🎉 ESCOBA!' : ''}
+      </button>`).join('')}
+      </div>`;
+  }
+  return `<div class="card felt">
+    <div class="center" style="font-weight:900">Placar: <span class="gold">${s.score[0]}</span> × <span class="gold">${s.score[1]}</span>
+      <span class="muted">· mão ${s.handNumber} · meta ${s.targetScore || 11} · monte ${s.deckCount}
+      ${team ? `· ${name(0)}+${name(2)} contra ${name(1)}+${name(3)}` : ''}</span></div>
+    <div class="center muted" style="font-size:.9rem">Capturadas: ${(s.capturedCounts || []).map((n, seat) => `${name(seat)} ${n}`).join(' · ')}
+      · escopas na mão: ${(s.handEscopas || []).join(' × ')}</div>
+    <h4 class="center" style="margin:14px 0 6px">Mesa</h4>
+    <div class="hand-row">${(s.table || []).map((c) => playingCard(c)).join('')
+      || '<span class="muted">Mesa limpa!</span>'}</div>
+    <h4 class="center" style="margin:14px 0 6px">Suas cartas</h4>
+    <div class="hand-row">${(s.myHand || []).map((c) => playingCard(c)).join('')
+      || '<span class="muted">Sem cartas — redistribuindo...</span>'}</div>
+    ${actions}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
+  </div>`;
+}
+
+// --- Spider / FreeCell (solo)
+function solitaireHeader(s, extra) {
+  const secs = Math.max(0, Math.floor((Date.now() - (s.startedAt || Date.now())) / 1000));
+  const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  return `<div class="center" style="font-weight:900">Movimentos: <span class="gold">${s.moves}</span>
+    <span class="muted">· tempo ${time} ${extra || ''}</span></div>`;
+}
+function solitaireButtons(s, finished) {
+  if (finished) return '';
+  return `<div class="row mt" style="flex-wrap:wrap">
+    <button class="btn-ghost" onclick="sendMove({action:'undo'})" ${s.undoCount ? '' : 'disabled style="opacity:.5"'}>↩️ Desfazer</button>
+    <button class="btn-ghost" onclick="if(confirm('Começar um jogo novo?'))sendMove({action:'newGame'})">🔄 Novo jogo</button>
+  </div>`;
+}
+function tableauHtml(s, finished, overlap) {
+  const isSel = (col, i) => klonSel && klonSel.type === 'tableau' && klonSel.index === col && klonSel.cardIndex === i;
+  return `<div class="klon-tableau mt" style="grid-template-columns:repeat(${s.tableau.length},1fr)">
+    ${s.tableau.map((pile, col) => `<div class="klon-col">
+      ${pile.length ? pile.map((c, i) => c.up === false
+        ? `<div class="klon-card" style="margin-top:${i ? -overlap : 0}px"><div class="pcard back small">👑</div></div>`
+        : `<div class="klon-card" style="margin-top:${i ? -overlap : 0}px">${playingCard(c, {
+            small: true, sel: isSel(col, i),
+            onclick: finished ? '' : klonSel && !(klonSel.type === 'tableau' && klonSel.index === col) && i === pile.length - 1
+              ? `klonDest('tableau',${col})` : `klonSelect('tableau',${col},${i})`,
+          })}</div>`).join('')
+        : `<div class="pcard empty small" ${finished ? '' : `onclick="klonDest('tableau',${col})" role="button"`}></div>`}
+    </div>`).join('')}
+  </div>`;
+}
+function boardSpider(s, finished) {
+  return `<div class="card felt klondike">
+    ${solitaireHeader(s, `· sequências completas ${s.completedCount || 0}/8 · monte ${s.stockCount}`)}
+    <div class="center mt">
+      ${s.stockCount ? `<div class="pcard back" ${finished ? '' : `onclick="sendMove({action:'deal'})" role="button"`}>👑</div>
+        <div class="muted" style="font-size:.85rem;font-weight:800">MONTE — toque p/ comprar linha (${s.dealsLeft ?? Math.floor(s.stockCount / 10)} linhas)</div>`
+        : '<span class="muted">Monte vazio.</span>'}
+    </div>
+    ${tableauHtml(s, finished, 40)}
+    ${solitaireButtons(s, finished)}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
+  </div>`;
+}
+function boardFreecell(s, finished) {
+  const isSel = (type, index) => klonSel && klonSel.type === type && klonSel.index === index;
+  return `<div class="card felt klondike">
+    ${solitaireHeader(s, `· fundações ${s.foundationCount || 0}/52`)}
+    <div class="klon-top mt" style="grid-template-columns:1fr 1fr">
+      <div>
+        <div class="muted klon-label center">CÉLULAS LIVRES</div>
+        <div class="hand-row small-hand">
+          ${(s.freeCells || []).map((c, i) => c
+            ? playingCard(c, { small: true, sel: isSel('freeCell', i),
+                onclick: finished ? '' : klonSel && !(klonSel.type === 'freeCell' && klonSel.index === i)
+                  ? `klonDest('freeCell',${i})` : `klonSelect('freeCell',${i})` })
+            : `<div class="pcard empty small" ${finished ? '' : `onclick="klonDest('freeCell',${i})" role="button"`}>⬜</div>`).join('')}
+        </div>
+      </div>
+      <div>
+        <div class="muted klon-label center">FUNDAÇÕES</div>
+        <div class="hand-row small-hand">
+          ${(s.foundations || []).map((f, i) => f.length
+            ? playingCard(f[f.length - 1], { small: true, sel: isSel('foundation', i),
+                onclick: finished ? '' : `klonDest('foundation',${i})` })
+            : `<div class="pcard empty small" ${finished ? '' : `onclick="klonDest('foundation',${i})" role="button"`}>A</div>`).join('')}
+        </div>
+      </div>
+    </div>
+    ${tableauHtml(s, finished, 40)}
+    ${finished ? '' : `<div class="row mt" style="flex-wrap:wrap">
+      <button class="btn-ghost" onclick="klonAutoFoundation()">⬆️ Mandar p/ fundação</button>
+    </div>`}
+    ${solitaireButtons(s, finished)}
+    <p class="center muted" style="font-size:.88rem">${esc(s.help || '')}</p>
   </div>`;
 }
 

@@ -207,3 +207,14 @@ select{width:100%;padding:12px;border-radius:12px;background:#0d120f;color:var(-
 .pool-canvas{width:100%;height:auto;display:block;border-radius:14px;touch-action:none;cursor:crosshair;background:#5b3413}
 .pool-controls{display:flex;gap:14px;align-items:center;justify-content:center;margin-top:12px;flex-wrap:wrap}
 .pool-controls input[type=range]{width:170px;accent-color:var(--gold)}
+
+/* ===== Cartas completas: poker, buraco/canastra, sueca/copas/escopa, spider/freecell ===== */
+.poker-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.poker-seat{background:rgba(0,0,0,.28);border:1.5px solid rgba(255,255,255,.25);border-radius:14px;padding:9px 6px;text-align:center;font-size:.9rem}
+.poker-seat.turn{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.poker-seat.folded{opacity:.5}
+.meld-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:7px 10px;margin-top:7px}
+.meld-row[role="button"]{cursor:pointer}
+.meld-row .pcard.small{width:44px;height:62px}
+.meld-row .pc-mid{font-size:21px}
+input[type=number]{padding:12px;border-radius:12px;background:#0d120f;color:var(--text);border:1.5px solid #2b3830;font:inherit}
