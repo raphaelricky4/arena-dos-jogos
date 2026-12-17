@@ -1481,73 +1481,329 @@ function boardKlondike(s, finished) {
   </div>`;
 }
 
-// --- Sinuca Bola 8
+// --- Sinuca Bola 8 (visual moderno: mesa, taco, linha guia e barra de força)
 let poolAim = { angle: 0, power: 0.55 };
 let poolAnimatedSeq = 0;
-const POOL_COLORS = { 1: '#facc15', 2: '#2563eb', 3: '#dc2626', 4: '#7c3aed', 5: '#f97316', 6: '#16a34a', 7: '#991b1b', 8: '#111827' };
+let poolShooting = false;
+const POOL_COLORS = { 1: '#f6c90e', 2: '#1d4ed8', 3: '#dc2626', 4: '#6d28d9', 5: '#f97316', 6: '#15803d', 7: '#7f1d1d', 8: '#111827' };
 function poolBallColor(n) { return POOL_COLORS[n > 8 ? n - 8 : n] || '#fff'; }
-function drawPool(canvas, balls, aim) {
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  const sx = W / 1000, sy = H / 500;
-  ctx.clearRect(0, 0, W, H);
-  // Madeira + feltro
-  ctx.fillStyle = '#5b3413'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#0b6e35'; ctx.fillRect(18 * sx, 18 * sy, W - 36 * sx, H - 36 * sy);
-  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(250 * sx, 18 * sy); ctx.lineTo(250 * sx, H - 18 * sy); ctx.stroke();
-  // Caçapas
-  for (const [px, py] of [[0, 0], [500, 0], [1000, 0], [0, 500], [500, 500], [1000, 500]]) {
-    ctx.fillStyle = '#050505';
-    ctx.beginPath(); ctx.arc((18 + px * 0.964) * sx, (18 + py * 0.928) * sy, 24 * sx, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#d4af37'; ctx.stroke();
+// Geometria da vista: mesa lógica 1000x500 (servidor) dentro do trilho de madeira.
+const POOL_VIEW = { W: 1120, H: 600, rail: 56 };
+const poolMapX = (x) => POOL_VIEW.rail + (x / 1000) * (POOL_VIEW.W - POOL_VIEW.rail * 2);
+const poolMapY = (y) => POOL_VIEW.rail + (y / 500) * (POOL_VIEW.H - POOL_VIEW.rail * 2);
+const poolScale = (POOL_VIEW.W - POOL_VIEW.rail * 2) / 1000;
+
+function poolRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawPoolBall(ctx, b, scale = 1) {
+  const x = poolMapX(b.x), y = poolMapY(b.y), r = 15 * poolScale * scale;
+  if (r <= 0.5) return;
+  // Sombra
+  ctx.fillStyle = 'rgba(0,0,0,.38)';
+  ctx.beginPath(); ctx.ellipse(x + r * 0.18, y + r * 0.32, r * 0.95, r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+  if (b.n === 0 || b.n > 8) {
+    const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.15, x, y, r * 1.15);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.65, '#f3f4f6'); g.addColorStop(1, '#c9ced6');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  const mapX = (x) => (18 + x * 0.964) * sx;
-  const mapY = (y) => (18 + y * 0.928) * sy;
-  const cue = balls.find((b) => b.n === 0 && !b.pocketed);
-  if (aim && cue) {
-    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.setLineDash([8, 7]); ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(mapX(cue.x), mapY(cue.y));
-    ctx.lineTo(mapX(cue.x + Math.cos(aim.angle) * 260), mapY(cue.y + Math.sin(aim.angle) * 260)); ctx.stroke();
-    ctx.setLineDash([]);
-    // Taco atrás da branca
-    ctx.strokeStyle = '#d9a05b'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  if (b.n > 8) { // faixa colorida das listadas, com leve curva
+    const g = ctx.createLinearGradient(x, y - r * 0.6, x, y + r * 0.6);
+    g.addColorStop(0, poolBallColor(b.n)); g.addColorStop(0.5, poolBallColor(b.n)); g.addColorStop(1, 'rgba(0,0,0,.28)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(mapX(cue.x - Math.cos(aim.angle) * 34), mapY(cue.y - Math.sin(aim.angle) * 34));
-    ctx.lineTo(mapX(cue.x - Math.cos(aim.angle) * 230), mapY(cue.y - Math.sin(aim.angle) * 230));
+    ctx.moveTo(x - r, y - r * 0.52);
+    ctx.quadraticCurveTo(x, y - r * 0.78, x + r, y - r * 0.52);
+    ctx.lineTo(x + r, y + r * 0.52);
+    ctx.quadraticCurveTo(x, y + r * 0.78, x - r, y + r * 0.52);
+    ctx.closePath(); ctx.fill();
+  } else if (b.n !== 0) { // lisas: esfera colorida com degradê
+    const g = ctx.createRadialGradient(x - r * 0.42, y - r * 0.48, r * 0.12, x, y, r * 1.18);
+    g.addColorStop(0, 'rgba(255,255,255,.75)');
+    g.addColorStop(0.28, poolBallColor(b.n));
+    g.addColorStop(1, 'rgba(0,0,0,.45)');
+    ctx.fillStyle = poolBallColor(b.n); ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // Sombreamento esférico por cima de tudo
+  const shade = ctx.createRadialGradient(x - r * 0.38, y - r * 0.44, r * 0.1, x, y, r * 1.12);
+  shade.addColorStop(0, 'rgba(255,255,255,.5)');
+  shade.addColorStop(0.35, 'rgba(255,255,255,0)');
+  shade.addColorStop(0.82, 'rgba(0,0,0,0)');
+  shade.addColorStop(1, 'rgba(0,0,0,.38)');
+  ctx.fillStyle = shade; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+  if (b.n === 0) { // pontinho vermelho da branca
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath(); ctx.arc(x + r * 0.34, y - r * 0.18, r * 0.13, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(x, y, r * 0.54, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#111827';
+    ctx.font = `900 ${Math.max(9, r * 0.78)}px Arial, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(b.n), x, y + r * 0.04);
+  }
+  // Brilho especular
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  ctx.beginPath(); ctx.ellipse(x - r * 0.38, y - r * 0.46, r * 0.2, r * 0.13, -0.6, 0, Math.PI * 2); ctx.fill();
+}
+
+// Linha guia: trajetória da branca até a 1ª bola, bola fantasma e direção prevista.
+function poolAimGuide(balls, angle) {
+  const cue = balls.find((b) => b.n === 0 && !b.pocketed);
+  if (!cue) return null;
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  let tCushion = Infinity;
+  if (dx > 0.0001) tCushion = Math.min(tCushion, (986 - cue.x) / dx);
+  if (dx < -0.0001) tCushion = Math.min(tCushion, (14 - cue.x) / dx);
+  if (dy > 0.0001) tCushion = Math.min(tCushion, (486 - cue.y) / dy);
+  if (dy < -0.0001) tCushion = Math.min(tCushion, (14 - cue.y) / dy);
+  let hit = null, tHit = Infinity;
+  for (const b of balls) {
+    if (b.n === 0 || b.pocketed) continue;
+    const ox = b.x - cue.x, oy = b.y - cue.y;
+    const proj = ox * dx + oy * dy;
+    if (proj <= 0) continue;
+    const perp2 = ox * ox + oy * oy - proj * proj;
+    const rr = 28 * 28;
+    if (perp2 >= rr) continue;
+    const t = proj - Math.sqrt(rr - perp2);
+    if (t > 0 && t < tHit) { tHit = t; hit = b; }
+  }
+  if (hit && tHit < tCushion) {
+    const gx = cue.x + dx * tHit, gy = cue.y + dy * tHit;
+    const nx = (hit.x - gx) / 28, ny = (hit.y - gy) / 28;
+    const dot = dx * nx + dy * ny;
+    const tx = dx - dot * nx, ty = dy - dot * ny;
+    const tLen = Math.hypot(tx, ty);
+    return {
+      cue, ghost: { x: gx, y: gy }, target: hit,
+      objectDir: { x: nx, y: ny },
+      cueDir: tLen > 0.18 ? { x: tx / tLen, y: ty / tLen } : null,
+    };
+  }
+  return { cue, ghost: { x: cue.x + dx * tCushion, y: cue.y + dy * tCushion }, target: null };
+}
+
+function drawPoolCue(ctx, cue, angle, power, extraPull = 0) {
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  const px = -dy, py = dx;
+  const gap = 20 + power * 52 + extraPull; // puxa para trás conforme a força
+  const len = 470;
+  const tip = { x: cue.x - dx * gap, y: cue.y - dy * gap };
+  const butt = { x: cue.x - dx * (gap + len), y: cue.y - dy * (gap + len) };
+  const seg = (from, to, wFrom, wTo, fill) => {
+    const a = { x: cue.x - dx * from, y: cue.y - dy * from };
+    const b = { x: cue.x - dx * to, y: cue.y - dy * to };
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(poolMapX(a.x + px * wFrom), poolMapY(a.y + py * wFrom));
+    ctx.lineTo(poolMapX(b.x + px * wTo), poolMapY(b.y + py * wTo));
+    ctx.lineTo(poolMapX(b.x - px * wTo), poolMapY(b.y - py * wTo));
+    ctx.lineTo(poolMapX(a.x - px * wFrom), poolMapY(a.y - py * wFrom));
+    ctx.closePath(); ctx.fill();
+  };
+  // Sombra do taco
+  ctx.save();
+  ctx.translate(5, 7);
+  ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineCap = 'round'; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(poolMapX(tip.x), poolMapY(tip.y)); ctx.lineTo(poolMapX(butt.x), poolMapY(butt.y)); ctx.stroke();
+  ctx.restore();
+  const wood = ctx.createLinearGradient(poolMapX(tip.x), poolMapY(tip.y), poolMapX(butt.x), poolMapY(butt.y));
+  wood.addColorStop(0, '#f2d5a0'); wood.addColorStop(0.45, '#d9a05b'); wood.addColorStop(0.62, '#8a4b16');
+  seg(gap, gap + len * 0.58, 2.6, 4.6, wood); // vareta
+  seg(gap + len * 0.58, gap + len * 0.96, 4.6, 6.4, '#1f2937'); // empunhadura
+  seg(gap + len * 0.66, gap + len * 0.72, 5.1, 5.4, '#d4af37'); // anel dourado
+  seg(gap + len * 0.96, gap + len, 6.4, 6.6, '#0b0f14'); // culatra
+  seg(gap + 7, gap + 16, 2.7, 2.9, '#f8fafc'); // virola branca
+  seg(gap, gap + 7, 2.5, 2.7, '#2563eb'); // sola azul
+}
+
+function drawPool(canvas, balls, aim, opts = {}) {
+  const ctx = canvas.getContext('2d');
+  const { W, H, rail } = POOL_VIEW;
+  ctx.clearRect(0, 0, W, H);
+  // --- Trilho de madeira trabalhada
+  const wood = ctx.createLinearGradient(0, 0, W, H);
+  wood.addColorStop(0, '#9a5a1e'); wood.addColorStop(0.35, '#6b3a10');
+  wood.addColorStop(0.62, '#8a4b16'); wood.addColorStop(1, '#4a2408');
+  ctx.fillStyle = wood;
+  poolRoundRect(ctx, 2, 2, W - 4, H - 4, 34); ctx.fill();
+  // Veios da madeira (determinísticos)
+  ctx.save();
+  poolRoundRect(ctx, 2, 2, W - 4, H - 4, 34); ctx.clip();
+  ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 26; i++) {
+    const y = (i * 67) % H;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(W * 0.3, y + ((i * 29) % 17) - 8, W * 0.7, y + ((i * 41) % 15) - 7, W, y + ((i * 13) % 11) - 5);
     ctx.stroke();
   }
-  for (const b of balls) {
-    if (b.pocketed) continue;
-    const x = mapX(b.x), y = mapY(b.y), r = 14 * sx;
-    ctx.fillStyle = 'rgba(0,0,0,.35)';
-    ctx.beginPath(); ctx.arc(x + 2, y + 3, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = b.n === 0 ? '#ffffff' : b.n > 8 ? '#ffffff' : poolBallColor(b.n);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    if (b.n > 8) {
-      ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
-      ctx.fillStyle = poolBallColor(b.n); ctx.fillRect(x - r, y - r * 0.55, r * 2, r * 1.1);
-      ctx.restore();
-    }
-    if (b.n !== 0) {
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r * 0.52, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#111'; ctx.font = `900 ${Math.max(9, r * 0.72)}px sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(b.n), x, y + 1);
-    }
-    ctx.fillStyle = 'rgba(255,255,255,.55)';
-    ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.4, r * 0.22, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,150,.14)';
+  for (let i = 0; i < 14; i++) {
+    const y = (i * 97 + 30) % H;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y + ((i * 19) % 13) - 6); ctx.stroke();
   }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(212,175,55,.8)'; ctx.lineWidth = 3;
+  poolRoundRect(ctx, 7, 7, W - 14, H - 14, 30); ctx.stroke();
+  // --- Tabelas (cushions) verdes com chanfro
+  const cush = ctx.createLinearGradient(0, rail - 22, 0, H - rail + 22);
+  cush.addColorStop(0, '#0d7a38'); cush.addColorStop(0.5, '#095c2a'); cush.addColorStop(1, '#074d23');
+  ctx.fillStyle = cush;
+  poolRoundRect(ctx, rail - 22, rail - 22, W - (rail - 22) * 2, H - (rail - 22) * 2, 26); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 2;
+  poolRoundRect(ctx, rail - 22, rail - 22, W - (rail - 22) * 2, H - (rail - 22) * 2, 26); ctx.stroke();
+  // --- Feltro verde vivo com degradê e vinheta
+  const felt = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, W * 0.62);
+  felt.addColorStop(0, '#17a74b'); felt.addColorStop(0.55, '#0d8a3c'); felt.addColorStop(1, '#06652b');
+  ctx.fillStyle = felt;
+  ctx.fillRect(rail, rail, W - rail * 2, H - rail * 2);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(rail, rail, W - rail * 2, H - rail * 2); ctx.clip();
+  // textura fina do feltro
+  ctx.fillStyle = 'rgba(255,255,255,.035)';
+  for (let i = 0; i < 420; i++) {
+    const x = rail + ((i * 173) % (W - rail * 2));
+    const y = rail + ((i * 271) % (H - rail * 2));
+    ctx.fillRect(x, y, 2.2, 1.1);
+  }
+  // linha de saída + semicírculo + pontos da mesa
+  ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(poolMapX(250), rail); ctx.lineTo(poolMapX(250), H - rail); ctx.stroke();
+  ctx.beginPath(); ctx.arc(poolMapX(250), poolMapY(250), 72 * poolScale, Math.PI / 2, Math.PI * 1.5); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  for (const [sx, sy] of [[250, 250], [500, 250], [700, 250]]) {
+    ctx.beginPath(); ctx.arc(poolMapX(sx), poolMapY(sy), 4, 0, Math.PI * 2); ctx.fill();
+  }
+  const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.66);
+  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,.34)');
+  ctx.fillStyle = vig; ctx.fillRect(rail, rail, W - rail * 2, H - rail * 2);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 2;
+  ctx.strokeRect(rail, rail, W - rail * 2, H - rail * 2);
+  // --- Diamantes incrustados no trilho
+  const diamond = (x, y) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+    const g = ctx.createLinearGradient(-6, -6, 6, 6);
+    g.addColorStop(0, '#fff7dd'); g.addColorStop(1, '#d4af37');
+    ctx.fillStyle = g; ctx.fillRect(-5.5, -5.5, 11, 11);
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1; ctx.strokeRect(-5.5, -5.5, 11, 11);
+    ctx.restore();
+  };
+  for (const f of [0.125, 0.25, 0.375, 0.625, 0.75, 0.875]) {
+    diamond(poolMapX(f * 1000), rail / 2 + 2);
+    diamond(poolMapX(f * 1000), H - rail / 2 - 2);
+  }
+  for (const f of [0.25, 0.5, 0.75]) {
+    diamond(rail / 2 + 2, poolMapY(f * 500));
+    diamond(W - rail / 2 - 2, poolMapY(f * 500));
+  }
+  // --- Caçapas escuras com aro de couro e filete dourado
+  for (const [px, py] of [[0, 0], [500, 0], [1000, 0], [0, 500], [500, 500], [1000, 500]]) {
+    const x = poolMapX(px), y = poolMapY(py);
+    ctx.fillStyle = '#2b1608';
+    ctx.beginPath(); ctx.arc(x, y, 31, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(x, y, 30, 0, Math.PI * 2); ctx.stroke();
+    const hole = ctx.createRadialGradient(x - 6, y - 7, 3, x, y, 27);
+    hole.addColorStop(0, '#1a1a1a'); hole.addColorStop(0.7, '#050505'); hole.addColorStop(1, '#000');
+    ctx.fillStyle = hole;
+    ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 25, Math.PI * 0.15, Math.PI * 0.55); ctx.stroke();
+  }
+  // --- Linha guia + taco (só na sua vez, mirando)
+  const guide = aim ? poolAimGuide(balls, aim.angle) : null;
+  if (aim && guide) {
+    const { cue, ghost, target } = guide;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(rail, rail, W - rail * 2, H - rail * 2); ctx.clip();
+    ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 3;
+    ctx.beginPath();
+    ctx.moveTo(poolMapX(cue.x), poolMapY(cue.y));
+    ctx.lineTo(poolMapX(ghost.x), poolMapY(ghost.y));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (target) {
+      // bola fantasma no ponto do contato
+      ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(poolMapX(ghost.x), poolMapY(ghost.y), 15 * poolScale, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      // direção prevista da bola alvo
+      const ox = target.x + guide.objectDir.x * 120, oy = target.y + guide.objectDir.y * 120;
+      ctx.strokeStyle = target.n === 8 ? '#f8fafc' : poolBallColor(target.n);
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(poolMapX(target.x), poolMapY(target.y)); ctx.lineTo(poolMapX(ox), poolMapY(oy)); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath(); ctx.arc(poolMapX(ox), poolMapY(oy), 5, 0, Math.PI * 2); ctx.fill();
+      // desvio previsto da branca
+      if (guide.cueDir) {
+        ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(poolMapX(ghost.x), poolMapY(ghost.y));
+        ctx.lineTo(poolMapX(ghost.x + guide.cueDir.x * 72), poolMapY(ghost.y + guide.cueDir.y * 72));
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(poolMapX(ghost.x), poolMapY(ghost.y), 9, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    drawPoolCue(ctx, guide.cue, aim.angle, aim.power, opts.cuePull || 0);
+  }
+  // --- Bolas
+  for (const b of balls) if (!b.pocketed) drawPoolBall(ctx, b);
+  // Bolas caindo na caçapa (animação)
+  for (const f of opts.falling || []) drawPoolBall(ctx, f, Math.max(0.05, 1 - f.t));
 }
+
+function poolSyncPower() {
+  const fill = document.getElementById('poolPowerFill');
+  const pct = document.getElementById('poolPowerPct');
+  if (fill) fill.style.height = `${Math.round(poolAim.power * 100)}%`;
+  if (pct) pct.textContent = `${Math.round(poolAim.power * 100)}%`;
+}
+function poolRedrawAim() {
+  const canvas = document.getElementById('poolCanvas');
+  if (canvas && room?.state?.balls) drawPool(canvas, room.state.balls, poolAim);
+  poolSyncPower();
+}
+window.poolPowerAt = (ev) => {
+  const bar = document.getElementById('poolPowerBar');
+  if (!bar) return;
+  const rect = bar.getBoundingClientRect();
+  const frac = 1 - (ev.clientY - rect.top) / rect.height;
+  poolAim.power = Math.min(1, Math.max(0.1, frac));
+  poolRedrawAim();
+};
+window.poolFineAim = (deg) => {
+  poolAim.angle += (deg * Math.PI) / 180;
+  poolRedrawAim();
+};
 window.poolAimAt = (ev) => {
   const canvas = document.getElementById('poolCanvas');
   if (!canvas || !room?.state) return;
   const rect = canvas.getBoundingClientRect();
-  const x = (((ev.clientX - rect.left) / rect.width) * 1000 - 18) / 0.964;
-  const y = (((ev.clientY - rect.top) / rect.height) * 500 - 18) / 0.928;
+  const x = (((ev.clientX - rect.left) / rect.width) * POOL_VIEW.W - POOL_VIEW.rail) / (POOL_VIEW.W - POOL_VIEW.rail * 2) * 1000;
+  const y = (((ev.clientY - rect.top) / rect.height) * POOL_VIEW.H - POOL_VIEW.rail) / (POOL_VIEW.H - POOL_VIEW.rail * 2) * 500;
   const s = room.state;
   if (s.phase === 'place' && s.turn === room.seat && !s.finished) {
-    sendMove({ action: 'placeCue', x: Math.round(x), y: Math.round(y) });
+    if (ev.type === 'pointerdown') sendMove({ action: 'placeCue', x: Math.round(x), y: Math.round(y) });
     return;
   }
   const cue = s.balls.find((b) => b.n === 0);
@@ -1555,13 +1811,57 @@ window.poolAimAt = (ev) => {
   poolAim.angle = Math.atan2(y - cue.y, x - cue.x);
   drawPool(canvas, s.balls, poolAim);
 };
-window.poolShoot = () => sendMove({ action: 'shoot', angle: poolAim.angle, power: poolAim.power });
+window.poolShoot = () => {
+  if (poolShooting) return;
+  poolShooting = true;
+  const canvas = document.getElementById('poolCanvas');
+  const balls = room?.state?.balls;
+  const shot = { action: 'shoot', angle: poolAim.angle, power: poolAim.power };
+  if (!canvas || !balls) { poolShooting = false; sendMove(shot); return; }
+  // Taco recua e avança antes de a tacada ir para o servidor.
+  const start = performance.now();
+  const anim = (now) => {
+    const t = Math.min(1, (now - start) / 300);
+    const pull = t < 0.55 ? (t / 0.55) * 34 : 34 - ((t - 0.55) / 0.45) * 52;
+    if (document.getElementById('poolCanvas')) drawPool(canvas, balls, poolAim, { cuePull: pull });
+    if (t < 1) requestAnimationFrame(anim);
+    else { poolShooting = false; sendMove(shot); }
+  };
+  requestAnimationFrame(anim);
+};
+
+function poolMiniBall(n, down) {
+  const color = poolBallColor(n);
+  const bg = n > 8
+    ? `linear-gradient(180deg,#fff 22%,${color} 22%,${color} 78%,#fff 78%)`
+    : `radial-gradient(circle at 35% 30%,rgba(255,255,255,.85),${color} 55%,rgba(0,0,0,.45))`;
+  return `<span class="pool-mini${down ? ' down' : ''}" style="background:${bg}" title="Bola ${n}${down ? ' (já caiu)' : ''}"><i>${n}</i></span>`;
+}
 function boardSinuca(s, finished) {
   const myTurn = !finished && s.turn === room.seat;
-  const groupLabel = (seat) => s.groups[seat] ? (s.groups[seat] === 'lisas' ? 'lisas (1–7)' : 'listadas (9–15)') : 'mesa aberta';
-  const remaining = (seat) => s.groups[seat]
-    ? s.balls.filter((b) => !b.pocketed && (s.groups[seat] === 'lisas' ? b.n >= 1 && b.n <= 7 : b.n >= 9)).length
-    : null;
+  const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
+  const isBotSeat = (seat) => (room.players || []).find((pl) => pl.seat === seat)?.isBot;
+  const groupBalls = (seat) => s.groups[seat] === 'lisas' ? [1, 2, 3, 4, 5, 6, 7]
+    : s.groups[seat] === 'listadas' ? [9, 10, 11, 12, 13, 14, 15] : null;
+  const panel = (seat) => {
+    const balls = groupBalls(seat);
+    const left = balls ? balls.filter((n) => !s.balls.find((b) => b.n === n)?.pocketed).length : null;
+    const onEight = balls && left === 0;
+    return `<div class="pool-player${!finished && s.turn === seat ? ' turn' : ''}">
+      <div class="pool-player-head">
+        <span class="pool-avatar">${isBotSeat(seat) ? '🤖' : esc((name(seat) || '?')[0].toUpperCase())}</span>
+        <span class="pool-player-name">${name(seat)}${seat === room.seat ? ' (você)' : ''}</span>
+        ${!finished && s.turn === seat ? '<span class="pool-turn-tag">NA VEZ</span>' : ''}
+      </div>
+      <div class="pool-player-group">${balls
+        ? `${s.groups[seat] === 'lisas' ? 'Lisas 1–7' : 'Listadas 9–15'}${onEight ? ' · <strong class="gold">agora a 8! 🎱</strong>' : ` · faltam ${left}`}`
+        : 'Mesa aberta'}</div>
+      <div class="pool-minis">${balls
+        ? balls.map((n) => poolMiniBall(n, !!s.balls.find((b) => b.n === n)?.pocketed)).join('') + (onEight ? poolMiniBall(8, false) : '')
+        : '<span class="pool-open-tag">🎱 1ª bola define o grupo</span>'}</div>
+    </div>`;
+  };
+  const wins = s.session?.wins || [0, 0];
   setTimeout(() => {
     const canvas = document.getElementById('poolCanvas');
     if (!canvas) return;
@@ -1569,10 +1869,22 @@ function boardSinuca(s, finished) {
     if (shot && shot.seq !== poolAnimatedSeq && shot.frames?.length) {
       poolAnimatedSeq = shot.seq;
       let i = 0;
+      let prev = null;
+      const falling = [];
       const step = () => {
         if (!document.getElementById('poolCanvas')) return;
         const frame = shot.frames[Math.min(i, shot.frames.length - 1)];
-        drawPool(canvas, frame.map(([n, x, y, pk]) => ({ n, x, y, pocketed: !!pk })), null);
+        if (prev) {
+          for (const [n, x, y, pk] of frame) {
+            const before = prev.find((f) => f[0] === n);
+            if (pk && before && !before[3] && !falling.some((f) => f.n === n))
+              falling.push({ n, x: before[1], y: before[2], t: 0 });
+          }
+        }
+        prev = frame;
+        for (const f of falling) f.t += 0.14;
+        drawPool(canvas, frame.map(([n, x, y, pk]) => ({ n, x, y, pocketed: !!pk })), null,
+          { falling: falling.filter((f) => f.t < 1) });
         i += 2;
         if (i < shot.frames.length) requestAnimationFrame(step);
         else drawPool(canvas, s.balls, myTurn && s.phase === 'aim' ? poolAim : null);
@@ -1581,31 +1893,45 @@ function boardSinuca(s, finished) {
     } else {
       drawPool(canvas, s.balls, myTurn && s.phase === 'aim' ? poolAim : null);
     }
+    poolSyncPower();
   }, 30);
   return `<div class="card pool-card">
-    <div class="center" style="font-weight:900">
-      Você: <span class="gold">${groupLabel(room.seat)}</span>${remaining(room.seat) !== null ? ` · faltam ${remaining(room.seat)}` : ''}
-      <span class="muted">· adversário: ${groupLabel(1 - room.seat)}${remaining(1 - room.seat) !== null ? ` · faltam ${remaining(1 - room.seat)}` : ''}</span>
+    <div class="pool-scoreboard">
+      ${panel(room.seat)}
+      <div class="pool-center">
+        <div class="pool-league">🏆 ${esc(room.league || '')}</div>
+        <div class="pool-vs">${wins[room.seat] || 0} × ${wins[1 - room.seat] || 0}</div>
+        <div class="pool-winpts">vitória vale ${room.winPoints || ''} pts</div>
+      </div>
+      ${panel(1 - room.seat)}
     </div>
-    <canvas id="poolCanvas" width="1000" height="500" class="pool-canvas"
-      onpointerdown="poolAimAt(event)" onpointermove="if(event.buttons)poolAimAt(event)"></canvas>
+    <div class="pool-stage">
+      <canvas id="poolCanvas" width="${POOL_VIEW.W}" height="${POOL_VIEW.H}" class="pool-canvas"
+        onpointerdown="poolAimAt(event)" onpointermove="if(event.buttons||event.pointerType==='mouse')poolAimAt(event)"></canvas>
+      <div class="pool-side${myTurn && s.phase === 'aim' ? '' : ' off'}">
+        <div class="pool-power-label">FORÇA</div>
+        <div class="pool-power-bar" id="poolPowerBar" role="slider" aria-label="Força da tacada"
+          onpointerdown="poolPowerAt(event)" onpointermove="if(event.buttons)poolPowerAt(event)">
+          <div class="pool-power-fill" id="poolPowerFill" style="height:${Math.round(poolAim.power * 100)}%"></div>
+          <div class="pool-power-ticks"></div>
+        </div>
+        <div class="pool-power-pct" id="poolPowerPct">${Math.round(poolAim.power * 100)}%</div>
+        <div class="pool-fine">
+          <button onclick="poolFineAim(-0.6)" aria-label="Mirar um pouco para a esquerda">⟲</button>
+          <button onclick="poolFineAim(0.6)" aria-label="Mirar um pouco para a direita">⟳</button>
+        </div>
+        <button class="pool-shoot" onclick="poolShoot()" ${myTurn && s.phase === 'aim' ? '' : 'disabled'}>🎱<br>TACAR</button>
+      </div>
+    </div>
     ${finished ? '' : myTurn && s.phase === 'place'
       ? '<p class="center gold" style="font-weight:900">🎱 Bola na mão: toque na mesa onde quer colocar a branca.</p>'
-      : myTurn ? `<div class="pool-controls">
-          <label style="font-weight:800">Força
-            <input type="range" min="10" max="100" value="${Math.round(poolAim.power * 100)}"
-              oninput="poolAim.power=this.value/100">
-          </label>
-          <button class="btn-gold" onclick="poolShoot()">🎱 TACAR</button>
-        </div>
-        <p class="center muted" style="font-size:.9rem">Arraste/toque na mesa para mirar (a linha mostra a direção), ajuste a força e taque.</p>`
+      : myTurn ? '<p class="center muted" style="font-size:.92rem">Arraste na mesa para mirar — a linha mostra a trajetória e a direção da bola alvo. Ajuste a <strong>força</strong> na barra lateral (o taco puxa para trás) e aperte <strong>TACAR</strong>.</p>'
       : '<p class="center muted">⏳ Aguardando a tacada do adversário...</p>'}
     <p class="center muted" style="font-size:.88rem">Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
     Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário.
     A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.</p>
   </div>`;
 }
-
 
 // --- Poker (Hold'em / Omaha / 5 Card Draw) — fichas de pontos, sem dinheiro
 const POKER_PHASE = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River',
