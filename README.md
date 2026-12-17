@@ -198,7 +198,10 @@ na partida.
   tableau alternando cores em ordem decrescente, fundações por naipe do Ás ao
   Rei, só Rei em coluna vazia, desfazer, novo jogo, contador de movimentos e
   tempo. Vitória registrada nos pontos/histórico.
-- **Sinuca Bola 8:** visual moderno estilo jogo de sinuca mobile — mesa grande
+- **Sinuca Bola 8:** visual moderno estilo jogo de sinuca mobile — na partida a
+  mesa ocupa a tela quase inteira (sem cabeçalho VS nem menu inferior;
+  placar compacto, botão **⛶ Tela cheia** e, no celular em pé, a mesa gira
+  com o comprimento na vertical para as bolas ficarem grandes) — mesa grande
   com trilho de madeira e diamantes incrustados, feltro verde vivo, caçapas
   com aro dourado, bolas realistas com brilho/sombra/número, taco desenhado
   apontando da branca, **linha guia de mira** (trajetória, bola fantasma e
