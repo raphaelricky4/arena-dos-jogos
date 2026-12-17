@@ -198,9 +198,16 @@ na partida.
   tableau alternando cores em ordem decrescente, fundações por naipe do Ás ao
   Rei, só Rei em coluna vazia, desfazer, novo jogo, contador de movimentos e
   tempo. Vitória registrada nos pontos/histórico.
-- **Sinuca Bola 8:** mesa completa com caçapas, bolas numeradas (lisas e
-  listadas), taco com direção (arrastar/tocar na mesa) e força (controle
-  deslizante), **física determinística no servidor** (colisão entre bolas,
+- **Sinuca Bola 8:** visual moderno estilo jogo de sinuca mobile — mesa grande
+  com trilho de madeira e diamantes incrustados, feltro verde vivo, caçapas
+  com aro dourado, bolas realistas com brilho/sombra/número, taco desenhado
+  apontando da branca, **linha guia de mira** (trajetória, bola fantasma e
+  direção prevista da bola alvo e do desvio da branca), **barra de força
+  lateral** colorida (o taco puxa para trás conforme a força, com animação de
+  tacada), mira fina ⟲/⟳ e placar no topo com os dois jogadores, grupos
+  (lisas/listadas) em mini-bolas mostrando as que já caíram e indicador de
+  quem está na vez. Mirar arrastando/tocando na mesa, **física determinística
+  no servidor** (colisão entre bolas,
   tabelas e atrito) — os dois aparelhos animam os mesmos quadros da tacada,
   então veem o mesmo resultado. Online 1x1 com convite e contra o computador
   (mira simples). Regras simplificadas documentadas na tela: mesa aberta até
