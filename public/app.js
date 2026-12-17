@@ -692,7 +692,7 @@ function renderRoom(scrollTop = true) {
       <button class="btn-ghost btn-sm" onclick="go('home')">← Início</button>
       <strong>${GAMES[room.game].icon} ${GAMES[room.game].name}</strong>
       <span style="display:flex;gap:8px;align-items:center">
-        ${poolLive ? '<button class="btn-ghost btn-sm pool-fs-btn" onclick="poolFullscreen()" aria-label="Tela cheia">⛶ Tela cheia</button>' : ''}
+        ${poolLive ? `<button class="btn-ghost btn-sm pool-icon-btn" id="poolSoundBtn" onclick="poolToggleSound()" aria-label="Som da sinuca">${poolSoundOn ? '🔊' : '🔇'}</button><button class="btn-ghost btn-sm pool-fs-btn" onclick="poolFullscreen()" aria-label="Tela cheia">⛶</button>` : ''}
         <span class="gold" style="font-weight:900">${room.league}</span>
       </span>
     </div>
@@ -1488,10 +1488,73 @@ function boardKlondike(s, finished) {
   </div>`;
 }
 
-// --- Sinuca Bola 8 (visual moderno: mesa, taco, linha guia e barra de força)
-let poolAim = { angle: 0, power: 0.55 };
+// --- Sinuca Bola 8 (experiência mobile: mesa em tela cheia, mira por
+// arrasto suave, força puxando e soltando, som/vibração e animação 60fps)
+let poolAim = { angle: 0, targetAngle: 0, power: 0.55 };
 let poolAnimatedSeq = 0;
 let poolShooting = false;
+let poolAnimating = false; // animando a tacada (quadros do servidor)
+let poolAimKey = null; // mira automática uma vez por vez/tacada
+let poolBannerKey = null;
+let poolDrag = null; // arrasto de mira / bola na mão em andamento
+let poolCharging = null; // puxando a barra de força
+let poolPlace = null; // bola na mão: {x, y, valid} arrastável
+let poolFineTimer = null;
+const poolSpin = new Map(); // rolamento visual de cada bola (ângulo acumulado)
+let poolSoundOn = true;
+try { poolSoundOn = localStorage.getItem('arena_pool_sound') !== 'off'; } catch { /* sem armazenamento */ }
+let poolAudioCtx = null;
+function poolAudio() {
+  if (!poolSoundOn) return null;
+  try {
+    if (!poolAudioCtx) poolAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (poolAudioCtx.state === 'suspended') poolAudioCtx.resume();
+    return poolAudioCtx;
+  } catch { return null; }
+}
+// Sons gerados na hora (sem arquivos): tacada, clique de bolas, caçapa, falta, vitória.
+function poolSound(kind, vol = 0.5) {
+  const ctx = poolAudio();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const tone = (freq, dur, gain, type = 'sine', slideTo = null, at = 0) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t + at);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + at + dur);
+    g.gain.setValueAtTime(gain, t + at);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+    o.connect(g).connect(ctx.destination); o.start(t + at); o.stop(t + at + dur + 0.02);
+  };
+  const noise = (dur, gain, freq, at = 0) => {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.1;
+    const g = ctx.createGain(); g.gain.value = gain;
+    src.connect(f).connect(g).connect(ctx.destination); src.start(t + at);
+  };
+  const v = Math.min(1, Math.max(0.05, vol));
+  if (kind === 'strike') { noise(0.05, 0.5 * v, 2600); tone(190, 0.07, 0.25 * v, 'triangle', 90); }
+  else if (kind === 'click') { noise(0.035, 0.42 * v, 3400); tone(1500, 0.04, 0.12 * v, 'sine', 900); }
+  else if (kind === 'cushion') { tone(120, 0.09, 0.22 * v, 'triangle', 70); }
+  else if (kind === 'pocket') { tone(220, 0.16, 0.4 * v, 'sine', 65); noise(0.12, 0.25 * v, 700, 0.03); noise(0.08, 0.16 * v, 1100, 0.13); }
+  else if (kind === 'foul') { tone(196, 0.22, 0.25, 'square', 147); }
+  else if (kind === 'win') { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.28, 0.22, 'triangle', null, i * 0.13)); }
+}
+function poolVibrate(pattern) {
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch { /* sem vibração */ }
+}
+window.poolToggleSound = () => {
+  poolSoundOn = !poolSoundOn;
+  try { localStorage.setItem('arena_pool_sound', poolSoundOn ? 'on' : 'off'); } catch { /* ok */ }
+  const btn = document.getElementById('poolSoundBtn');
+  if (btn) btn.textContent = poolSoundOn ? '🔊' : '🔇';
+  if (poolSoundOn) poolSound('click', 0.6);
+  toast(poolSoundOn ? '🔊 Som da sinuca ligado.' : '🔇 Som da sinuca desligado.');
+};
+const poolShortAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const POOL_COLORS = { 1: '#f6c90e', 2: '#1d4ed8', 3: '#dc2626', 4: '#6d28d9', 5: '#f97316', 6: '#15803d', 7: '#7f1d1d', 8: '#111827' };
 function poolBallColor(n) { return POOL_COLORS[n > 8 ? n - 8 : n] || '#fff'; }
 // Geometria da vista: mesa lógica 1000x500 (servidor) dentro do trilho de madeira.
@@ -1551,16 +1614,19 @@ function drawPoolBall(ctx, b, scale = 1) {
     g.addColorStop(0, '#ffffff'); g.addColorStop(0.65, '#f3f4f6'); g.addColorStop(1, '#c9ced6');
     ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  if (b.n > 8) { // faixa colorida das listadas, com leve curva
-    const g = ctx.createLinearGradient(x, y - r * 0.6, x, y + r * 0.6);
+  const spin = poolSpin.get(b.n) || 0; // rolamento visual acumulado
+  if (b.n > 8) { // faixa colorida das listadas, girando conforme a bola rola
+    ctx.save(); ctx.translate(x, y); ctx.rotate(spin);
+    const g = ctx.createLinearGradient(0, -r * 0.6, 0, r * 0.6);
     g.addColorStop(0, poolBallColor(b.n)); g.addColorStop(0.5, poolBallColor(b.n)); g.addColorStop(1, 'rgba(0,0,0,.28)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(x - r, y - r * 0.52);
-    ctx.quadraticCurveTo(x, y - r * 0.78, x + r, y - r * 0.52);
-    ctx.lineTo(x + r, y + r * 0.52);
-    ctx.quadraticCurveTo(x, y + r * 0.78, x - r, y + r * 0.52);
+    ctx.moveTo(-r, -r * 0.52);
+    ctx.quadraticCurveTo(0, -r * 0.78, r, -r * 0.52);
+    ctx.lineTo(r, r * 0.52);
+    ctx.quadraticCurveTo(0, r * 0.78, -r, r * 0.52);
     ctx.closePath(); ctx.fill();
+    ctx.restore();
   } else if (b.n !== 0) { // lisas: esfera colorida com degradê
     const g = ctx.createRadialGradient(x - r * 0.42, y - r * 0.48, r * 0.12, x, y, r * 1.18);
     g.addColorStop(0, 'rgba(255,255,255,.75)');
@@ -1577,17 +1643,20 @@ function drawPoolBall(ctx, b, scale = 1) {
   shade.addColorStop(1, 'rgba(0,0,0,.38)');
   ctx.fillStyle = shade; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   ctx.restore();
-  if (b.n === 0) { // pontinho vermelho da branca
+  // Número/pontinho orbitam um pouco com o rolamento (sem perder a leitura).
+  const ox = Math.cos(spin) * r * 0.16, oy = Math.sin(spin) * r * 0.16;
+  if (b.n === 0) { // pontinhos vermelhos da branca
     ctx.fillStyle = '#dc2626';
-    ctx.beginPath(); ctx.arc(x + r * 0.34, y - r * 0.18, r * 0.13, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + ox + r * 0.2, y + oy - r * 0.12, r * 0.13, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x - ox - r * 0.2, y - oy + r * 0.12, r * 0.13, 0, Math.PI * 2); ctx.fill();
   } else {
     ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(x, y, r * 0.54, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + ox, y + oy, r * 0.54, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = '#111827';
     ctx.font = `900 ${Math.max(9, r * 0.78)}px Arial, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(b.n), x, y + r * 0.04);
+    ctx.fillText(String(b.n), x + ox, y + oy + r * 0.04);
   }
   // Brilho especular
   ctx.fillStyle = 'rgba(255,255,255,.85)';
@@ -1665,11 +1734,10 @@ function drawPoolCue(ctx, cue, angle, power, extraPull = 0) {
   seg(gap, gap + 7, 2.5, 2.7, '#2563eb'); // sola azul
 }
 
-function drawPool(canvas, balls, aim, opts = {}) {
-  const ctx = canvas.getContext('2d');
-  const { W, H, rail, portrait } = poolView();
-  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; canvas.dataset.portrait = String(portrait); }
-  ctx.clearRect(0, 0, W, H);
+// Mesa estática (madeira/feltro/caçapas) desenhada uma vez e reaproveitada
+// a cada quadro — é o que permite mirar/animar suave a 60fps no celular.
+let poolTableCache = null;
+function drawPoolTable(ctx, W, H, rail, portrait) {
   // --- Trilho de madeira trabalhada
   const wood = ctx.createLinearGradient(0, 0, W, H);
   wood.addColorStop(0, '#9a5a1e'); wood.addColorStop(0.35, '#6b3a10');
@@ -1766,6 +1834,28 @@ function drawPool(canvas, balls, aim, opts = {}) {
     ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(x, y, 25, Math.PI * 0.15, Math.PI * 0.55); ctx.stroke();
   }
+}
+
+function drawPool(canvas, balls, aim, opts = {}) {
+  const ctx = canvas.getContext('2d');
+  const { W, H, rail, portrait } = poolView();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw; canvas.height = ch; canvas.dataset.portrait = String(portrait);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cacheKey = `${portrait ? 'p' : 'l'}:${dpr}`;
+  if (!poolTableCache || poolTableCache.key !== cacheKey) {
+    const off = document.createElement('canvas');
+    off.width = cw; off.height = ch;
+    const octx = off.getContext('2d');
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawPoolTable(octx, W, H, rail, portrait);
+    poolTableCache = { key: cacheKey, canvas: off };
+  }
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(poolTableCache.canvas, 0, 0, W, H);
   // --- Linha guia + taco (só na sua vez, mirando)
   const guide = aim ? poolAimGuide(balls, aim.angle) : null;
   if (aim && guide) {
@@ -1807,8 +1897,28 @@ function drawPool(canvas, balls, aim, opts = {}) {
     ctx.restore();
     drawPoolCue(ctx, guide.cue, aim.angle, aim.power, opts.cuePull || 0);
   }
+  if (aim && guide?.target) { // anel pulsante na bola que a mira vai acertar
+    const [tx, ty] = poolPt(guide.target.x, guide.target.y);
+    const pulse = 1 + Math.sin((opts.now || 0) / 180) * 0.12;
+    ctx.strokeStyle = 'rgba(250,204,21,.95)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(tx, ty, 15 * poolScale * 1.35 * pulse, 0, Math.PI * 2); ctx.stroke();
+  }
   // --- Bolas
   for (const b of balls) if (!b.pocketed) drawPoolBall(ctx, b);
+  if (opts.placeGhost) { // bola na mão: fantasma arrastável com validade
+    const g = opts.placeGhost;
+    const [gx, gy] = poolPt(g.x, g.y);
+    ctx.strokeStyle = g.valid ? 'rgba(74,222,128,.95)' : 'rgba(248,113,113,.95)';
+    ctx.lineWidth = 2.5; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.moveTo(rail, gy); ctx.lineTo(W - rail, gy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx, rail); ctx.lineTo(gx, H - rail); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.92;
+    drawPoolBall(ctx, { n: 0, x: g.x, y: g.y });
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = g.valid ? '#4ade80' : '#f87171'; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(gx, gy, 15 * poolScale * 1.45, 0, Math.PI * 2); ctx.stroke();
+  }
   // Bolas caindo na caçapa (animação)
   for (const f of opts.falling || []) drawPoolBall(ctx, f, Math.max(0.05, 1 - f.t));
 }
@@ -1819,61 +1929,248 @@ function poolSyncPower() {
   if (fill) fill.style.height = `${Math.round(poolAim.power * 100)}%`;
   if (pct) pct.textContent = `${Math.round(poolAim.power * 100)}%`;
 }
-function poolRedrawAim() {
+function poolMyAimTurn() {
+  const s = room?.state;
+  return !!(s && room.game === 'sinuca8' && !s.finished && s.turn === room.seat && s.phase === 'aim');
+}
+function poolPlaceValid(x, y) {
+  const s = room?.state;
+  if (!s || x < 14 || x > 986 || y < 14 || y > 486) return false;
+  return !s.balls.some((b) => b.n !== 0 && !b.pocketed && Math.hypot(b.x - x, b.y - y) < 28);
+}
+function poolFreeSpot() {
+  for (const [x, y] of [[250, 250], [200, 160], [200, 340], [320, 250], [160, 250], [420, 250], [500, 160], [500, 340]])
+    if (poolPlaceValid(x, y)) return { x, y };
+  for (let x = 60; x < 960; x += 40) for (let y = 60; y < 460; y += 40)
+    if (poolPlaceValid(x, y)) return { x, y };
+  return { x: 250, y: 250 };
+}
+// Mira automática no começo da vez (que nem jogo mobile): saída mira no
+// triângulo com força; depois, na melhor bola do grupo. O jogador ajusta.
+function poolAutoAim(s) {
+  const cue = s.balls.find((b) => b.n === 0 && !b.pocketed);
+  if (!cue) return;
+  if (s.breakShot) {
+    poolAim.angle = poolAim.targetAngle = Math.atan2(250 - cue.y, 700 - cue.x);
+    poolAim.power = 0.88;
+    return;
+  }
+  const group = s.groups[room.seat];
+  const cleared = group && s.balls.every((b) => b.pocketed
+    || (group === 'lisas' ? !(b.n >= 1 && b.n <= 7) : !(b.n >= 9 && b.n <= 15)));
+  const targets = s.balls.filter((b) => !b.pocketed && b.n !== 0
+    && (cleared ? b.n === 8 : !group ? b.n !== 8
+      : group === 'lisas' ? b.n >= 1 && b.n <= 7 : b.n >= 9 && b.n <= 15));
+  let best = null;
+  for (const t of targets) for (const [px, py] of [[0, 0], [500, 0], [1000, 0], [0, 500], [500, 500], [1000, 500]]) {
+    const dx = px - t.x, dy = py - t.y, d = Math.hypot(dx, dy) || 1;
+    const ghost = { x: t.x - (dx / d) * 28, y: t.y - (dy / d) * 28 };
+    const angle = Math.atan2(ghost.y - cue.y, ghost.x - cue.x);
+    const cut = Math.abs(poolShortAngle(Math.atan2(dy, dx) - angle));
+    const score = Math.hypot(ghost.x - cue.x, ghost.y - cue.y) + d * 0.6 + cut * 500;
+    if (!best || score < best.score) best = { angle, score };
+  }
+  if (best) poolAim.angle = poolAim.targetAngle = best.angle;
+  poolAim.power = 0.55;
+}
+function poolDrawAim(now = 0) {
   const canvas = document.getElementById('poolCanvas');
-  if (canvas && room?.state?.balls) drawPool(canvas, room.state.balls, poolAim);
+  const s = room?.state;
+  if (!canvas || !s?.balls) return;
+  const placing = s.phase === 'place' && s.turn === room.seat && !s.finished;
+  const pull = poolCharging ? poolAim.power * 46
+    : poolMyAimTurn() ? Math.sin(now / 620) * 4 : 0; // taco "respira" parado
+  drawPool(canvas, s.balls, poolMyAimTurn() ? poolAim : null, {
+    now, cuePull: pull,
+    placeGhost: placing && poolPlace ? poolPlace : null,
+  });
   poolSyncPower();
 }
-window.poolPowerAt = (ev) => {
-  const bar = document.getElementById('poolPowerBar');
-  if (!bar) return;
-  const rect = bar.getBoundingClientRect();
-  const frac = 1 - (ev.clientY - rect.top) / rect.height;
-  poolAim.power = Math.min(1, Math.max(0.1, frac));
-  poolRedrawAim();
-};
-window.poolFineAim = (deg) => {
-  poolAim.angle += (deg * Math.PI) / 180;
-  poolRedrawAim();
-};
-window.poolAimAt = (ev) => {
+// Loop de mira a 60fps: suaviza o giro até o ângulo alvo e anima o taco.
+let poolAimLoopOn = false;
+function poolStartAimLoop() {
+  if (poolAimLoopOn) return;
+  poolAimLoopOn = true;
+  const tick = (now) => {
+    const s = room?.state;
+    const active = room?.game === 'sinuca8' && s && !s.finished
+      && s.turn === room.seat && (s.phase === 'aim' || s.phase === 'place')
+      && document.getElementById('poolCanvas');
+    if (!active) { poolAimLoopOn = false; return; }
+    if (!poolAnimating && !poolShooting) {
+      const diff = poolShortAngle(poolAim.targetAngle - poolAim.angle);
+      poolAim.angle += diff * 0.35; // giro suave, sem tranco
+      if (Math.abs(diff) < 0.0004) poolAim.angle = poolAim.targetAngle;
+      poolDrawAim(now);
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function poolPointerLogical(ev) {
   const canvas = document.getElementById('poolCanvas');
-  if (!canvas || !room?.state) return;
   const rect = canvas.getBoundingClientRect();
   const v = poolView();
   const fx = ((ev.clientX - rect.left) / rect.width) * v.W;
   const fy = ((ev.clientY - rect.top) / rect.height) * v.H;
-  const x = v.portrait
-    ? ((fy - v.rail) / (v.H - v.rail * 2)) * 1000
-    : ((fx - v.rail) / (v.W - v.rail * 2)) * 1000;
-  const y = v.portrait
-    ? ((fx - v.rail) / (v.W - v.rail * 2)) * 500
-    : ((fy - v.rail) / (v.H - v.rail * 2)) * 500;
-  const s = room.state;
-  if (s.phase === 'place' && s.turn === room.seat && !s.finished) {
-    if (ev.type === 'pointerdown') sendMove({ action: 'placeCue', x: Math.round(x), y: Math.round(y) });
+  return {
+    x: v.portrait ? ((fy - v.rail) / (v.H - v.rail * 2)) * 1000 : ((fx - v.rail) / (v.W - v.rail * 2)) * 1000,
+    y: v.portrait ? ((fx - v.rail) / (v.W - v.rail * 2)) * 500 : ((fy - v.rail) / (v.H - v.rail * 2)) * 500,
+    rect,
+  };
+}
+function poolCueClientPos() {
+  const canvas = document.getElementById('poolCanvas');
+  const cue = room?.state?.balls?.find((b) => b.n === 0);
+  if (!canvas || !cue) return null;
+  const rect = canvas.getBoundingClientRect();
+  const v = poolView();
+  const [cx, cy] = poolPt(cue.x, cue.y);
+  return { x: rect.left + (cx / v.W) * rect.width, y: rect.top + (cy / v.H) * rect.height };
+}
+// Arrastar em qualquer lugar da mesa gira a mira ao redor da branca
+// (relativo, suave, sem o dedo tapar a bola); toque rápido mira no ponto.
+window.poolPointerDown = (ev) => {
+  const s = room?.state;
+  if (!s || s.finished || s.turn !== room.seat || poolAnimating || poolShooting) return;
+  ev.preventDefault();
+  poolAudio(); // gesto do usuário libera o som
+  try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+  const cuePos = poolCueClientPos();
+  poolDrag = {
+    id: ev.pointerId, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY,
+    startAngle: poolAim.targetAngle, startAt: performance.now(), moved: 0,
+    pointerAngle: cuePos ? Math.atan2(ev.clientY - cuePos.y, ev.clientX - cuePos.x) : 0,
+    radius: cuePos ? Math.hypot(ev.clientX - cuePos.x, ev.clientY - cuePos.y) : 0,
+    mode: s.phase === 'place' ? 'place' : 'aim',
+  };
+  if (poolDrag.mode === 'place') {
+    const p = poolPointerLogical(ev);
+    poolPlace = { x: Math.min(986, Math.max(14, p.x)), y: Math.min(486, Math.max(14, p.y)) };
+    poolPlace.valid = poolPlaceValid(poolPlace.x, poolPlace.y);
+    poolSyncPlaceBtn();
+  }
+  poolStartAimLoop();
+};
+window.poolPointerMove = (ev) => {
+  if (!poolDrag || ev.pointerId !== poolDrag.id) return;
+  const s = room?.state;
+  if (!s || s.turn !== room.seat) return;
+  poolDrag.moved = Math.max(poolDrag.moved,
+    Math.hypot(ev.clientX - poolDrag.startX, ev.clientY - poolDrag.startY));
+  if (poolDrag.mode === 'place') {
+    const p = poolPointerLogical(ev);
+    poolPlace = { x: Math.min(986, Math.max(14, p.x)), y: Math.min(486, Math.max(14, p.y)) };
+    poolPlace.valid = poolPlaceValid(poolPlace.x, poolPlace.y);
+    poolSyncPlaceBtn();
     return;
   }
-  const cue = s.balls.find((b) => b.n === 0);
-  if (!cue || s.turn !== room.seat || s.finished) return;
-  poolAim.angle = Math.atan2(y - cue.y, x - cue.x);
-  drawPool(canvas, s.balls, poolAim);
+  if (s.phase !== 'aim') return;
+  const cuePos = poolCueClientPos();
+  if (cuePos && poolDrag.radius > 46) {
+    // Giro ao redor da branca seguindo o dedo.
+    const nowAngle = Math.atan2(ev.clientY - cuePos.y, ev.clientX - cuePos.x);
+    // No retrato a mesa está girada 90°: o giro do dedo inverte no eixo lógico.
+    const dir = poolView().portrait ? -1 : 1;
+    poolAim.targetAngle = poolDrag.startAngle + dir * poolShortAngle(nowAngle - poolDrag.pointerAngle);
+  } else {
+    // Perto da branca, deslizar gira fino (como o ajuste dos jogos mobile).
+    const dx = ev.clientX - poolDrag.lastX, dy = ev.clientY - poolDrag.lastY;
+    poolAim.targetAngle += (dx - dy) * 0.0016;
+  }
+  poolDrag.lastX = ev.clientX; poolDrag.lastY = ev.clientY;
+};
+window.poolPointerUp = (ev) => {
+  if (!poolDrag || ev.pointerId !== poolDrag.id) return;
+  const drag = poolDrag; poolDrag = null;
+  const s = room?.state;
+  if (!s || s.turn !== room.seat || s.finished) return;
+  // Toque rápido sem arrastar: mira direto no ponto tocado.
+  if (drag.mode === 'aim' && drag.moved < 9 && performance.now() - drag.startAt < 350) {
+    const p = poolPointerLogical(ev);
+    const cue = s.balls.find((b) => b.n === 0);
+    if (cue && Math.hypot(p.x - cue.x, p.y - cue.y) > 34)
+      poolAim.targetAngle = Math.atan2(p.y - cue.y, p.x - cue.x);
+  }
+};
+function poolSyncPlaceBtn() {
+  const btn = document.getElementById('poolShootBtn');
+  if (btn && room?.state?.phase === 'place') {
+    btn.disabled = !poolPlace?.valid;
+    btn.innerHTML = poolPlace?.valid ? '✓<br>COLOCAR' : '✕<br>AQUI NÃO';
+  }
+}
+window.poolConfirmPlace = () => {
+  if (!poolPlace?.valid) return toast('A branca não pode ficar aí — arraste para um espaço livre.');
+  const { x, y } = poolPlace;
+  poolPlace = null; poolAimKey = null;
+  poolSound('click', 0.5);
+  sendMove({ action: 'placeCue', x: Math.round(x), y: Math.round(y) });
+};
+// Mira fina segurando o botão (gira devagar e contínuo).
+window.poolFineStart = (dir) => {
+  poolAudio();
+  poolAim.targetAngle += dir * 0.006;
+  clearInterval(poolFineTimer);
+  poolFineTimer = setInterval(() => { poolAim.targetAngle += dir * 0.0045; }, 30);
+  poolStartAimLoop();
+};
+window.poolFineStop = () => { clearInterval(poolFineTimer); poolFineTimer = null; };
+// Força estilo mobile: puxar a barra para baixo carrega (taco recua junto)
+// e soltar taca. Toque rápido na barra só ajusta a força, sem tacar.
+window.poolPowerDown = (ev) => {
+  if (!poolMyAimTurn() || poolAnimating || poolShooting) return;
+  ev.preventDefault();
+  poolAudio();
+  try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+  poolCharging = { id: ev.pointerId, startY: ev.clientY, startPower: poolAim.power, dragged: 0 };
+  document.getElementById('poolPowerBar')?.classList.add('charging');
+  poolStartAimLoop();
+};
+window.poolPowerMove = (ev) => {
+  if (!poolCharging || ev.pointerId !== poolCharging.id) return;
+  const dy = ev.clientY - poolCharging.startY;
+  poolCharging.dragged = Math.max(poolCharging.dragged, Math.abs(dy));
+  if (poolCharging.dragged > 8)
+    poolAim.power = Math.min(1, Math.max(0.08, poolCharging.startPower + dy / 230));
+};
+window.poolPowerUp = (ev) => {
+  if (!poolCharging || ev.pointerId !== poolCharging.id) return;
+  const charging = poolCharging; poolCharging = null;
+  document.getElementById('poolPowerBar')?.classList.remove('charging');
+  if (charging.dragged > 26) { poolShoot(); return; } // soltou: tacou!
+  // Toque: ajusta a força pela posição na barra, sem tacar.
+  const bar = document.getElementById('poolPowerBar');
+  if (bar) {
+    const rect = bar.getBoundingClientRect();
+    poolAim.power = Math.min(1, Math.max(0.1, 1 - (ev.clientY - rect.top) / rect.height));
+    poolSyncPower();
+  }
 };
 window.poolShoot = () => {
-  if (poolShooting) return;
+  if (poolShooting || poolAnimating || !poolMyAimTurn()) return;
   poolShooting = true;
+  poolAudio();
   const canvas = document.getElementById('poolCanvas');
   const balls = room?.state?.balls;
+  poolAim.angle = poolAim.targetAngle;
   const shot = { action: 'shoot', angle: poolAim.angle, power: poolAim.power };
   if (!canvas || !balls) { poolShooting = false; sendMove(shot); return; }
-  // Taco recua e avança antes de a tacada ir para o servidor.
+  // Taco recua e avança até bater na branca, aí a tacada vai ao servidor.
   const start = performance.now();
+  const fromPull = poolAim.power * 46;
   const anim = (now) => {
-    const t = Math.min(1, (now - start) / 300);
-    const pull = t < 0.55 ? (t / 0.55) * 34 : 34 - ((t - 0.55) / 0.45) * 52;
-    if (document.getElementById('poolCanvas')) drawPool(canvas, balls, poolAim, { cuePull: pull });
+    const t = Math.min(1, (now - start) / 260);
+    const pull = t < 0.45 ? fromPull + (t / 0.45) * 22 : (fromPull + 22) * (1 - (t - 0.45) / 0.55) - 14 * ((t - 0.45) / 0.55);
+    if (document.getElementById('poolCanvas'))
+      drawPool(canvas, balls, poolAim, { now, cuePull: pull });
     if (t < 1) requestAnimationFrame(anim);
-    else { poolShooting = false; sendMove(shot); }
+    else {
+      poolShooting = false;
+      poolSound('strike', 0.35 + poolAim.power * 0.65);
+      poolVibrate(12);
+      sendMove(shot);
+    }
   };
   requestAnimationFrame(anim);
 };
@@ -1885,6 +2182,117 @@ function poolMiniBall(n, down) {
     : `radial-gradient(circle at 35% 30%,rgba(255,255,255,.85),${color} 55%,rgba(0,0,0,.45))`;
   return `<span class="pool-mini${down ? ' down' : ''}" style="background:${bg}" title="Bola ${n}${down ? ' (já caiu)' : ''}"><i>${n}</i></span>`;
 }
+// Animação da tacada: interpola os quadros do servidor a 60fps (mesmo
+// resultado nos dois aparelhos), com taco do adversário, sons, vibração,
+// rolamento das bolas e queda na caçapa.
+function poolAnimateShot(s, shot, myTurn) {
+  const canvas = document.getElementById('poolCanvas');
+  if (!canvas || !shot.frames?.length) return;
+  poolAnimating = true;
+  const frames = shot.frames;
+  const frameMs = shot.frameMs || 25;
+  const duration = Math.max(320, frames.length * frameMs);
+  const speedUp = Math.max(1, duration / 3000); // saída forte não arrasta
+  const pockets = [[0, 0], [500, 0], [1000, 0], [0, 500], [500, 500], [1000, 500]];
+  const falling = new Map(); // n -> {x, y, px, py, start}
+  const sounded = new Set();
+  let lastClickAt = 0;
+  let prevBalls = null;
+  const startBalls = frames[0].map(([n, x, y, pk]) => ({ n, x, y, pocketed: !!pk }));
+  const cueStart = startBalls.find((b) => b.n === 0);
+  const showCue = shot.by !== room.seat && cueStart && !cueStart.pocketed;
+  const cueMs = showCue ? 420 : 0;
+  let struck = !showCue;
+  const start = performance.now();
+  const ballsAt = (tMs) => {
+    const pos = Math.min(frames.length - 1, Math.max(0, tMs / frameMs));
+    const i = Math.floor(pos), frac = pos - i;
+    const a = frames[i], b = frames[Math.min(frames.length - 1, i + 1)];
+    return a.map(([n, x, y, pk], k) => {
+      const [, bx, by, bpk] = b[k];
+      return {
+        n,
+        x: x + (bx - x) * frac,
+        y: y + (by - y) * frac,
+        pocketed: !!pk,
+        pocketing: !pk && !!bpk,
+      };
+    });
+  };
+  const step = (now) => {
+    if (!document.getElementById('poolCanvas')) { poolAnimating = false; return; }
+    const elapsed = now - start;
+    if (elapsed < cueMs) {
+      // Taco do adversário/computador recua e avança antes de bater.
+      const t = elapsed / cueMs;
+      const pull = t < 0.6 ? (t / 0.6) * (26 + (shot.power || 0.5) * 46)
+        : (26 + (shot.power || 0.5) * 46) * (1 - (t - 0.6) / 0.4) - 12 * ((t - 0.6) / 0.4);
+      drawPool(canvas, startBalls, { angle: shot.angle || 0, power: shot.power || 0.5 },
+        { now, cuePull: pull });
+      requestAnimationFrame(step);
+      return;
+    }
+    if (!struck) {
+      struck = true;
+      poolSound('strike', 0.35 + (shot.power || 0.5) * 0.65);
+      if (shot.by === room.seat) poolVibrate(12);
+    }
+    const tMs = (elapsed - cueMs) * speedUp;
+    const balls = ballsAt(tMs);
+    // Rolamento visual + sons de colisão a partir do movimento real.
+    if (prevBalls) {
+      for (const b of balls) {
+        const before = prevBalls.find((o) => o.n === b.n);
+        if (!before || b.pocketed) continue;
+        const dist = Math.hypot(b.x - before.x, b.y - before.y);
+        if (dist > 0.01) poolSpin.set(b.n, (poolSpin.get(b.n) || 0) + dist / 14);
+        const speedBefore = before.speed || 0;
+        b.speed = dist;
+        // Bola parada que de repente anda = clique de colisão.
+        if (b.n !== 0 && speedBefore < 0.6 && dist > 2.2 && now - lastClickAt > 50) {
+          lastClickAt = now;
+          poolSound('click', Math.min(1, dist / 16));
+        }
+        if (b.pocketing && !falling.has(b.n)) {
+          const [px, py] = pockets.reduce((best, pk) =>
+            Math.hypot(pk[0] - b.x, pk[1] - b.y) < Math.hypot(best[0] - b.x, best[1] - b.y) ? pk : best);
+          falling.set(b.n, { n: b.n, x: b.x, y: b.y, px, py, start: now });
+        }
+      }
+    } else {
+      for (const b of balls) b.speed = 0;
+    }
+    prevBalls = balls;
+    const fallingList = [];
+    for (const f of falling.values()) {
+      const t = Math.min(1, (now - f.start) / 240);
+      if (!sounded.has(f.n)) {
+        sounded.add(f.n);
+        poolSound('pocket', f.n === 0 ? 0.7 : 0.9);
+        poolVibrate(f.n === 0 ? [40, 40, 40] : 35);
+      }
+      fallingList.push({
+        n: f.n, t,
+        x: f.x + (f.px - f.x) * t,
+        y: f.y + (f.py - f.y) * t,
+      });
+    }
+    drawPool(canvas, balls.filter((b) => !falling.has(b.n)), null,
+      { now, falling: fallingList.filter((f) => f.t < 1) });
+    if (tMs < duration) { requestAnimationFrame(step); return; }
+    poolAnimating = false;
+    if (s.finished) {
+      poolSound(s.winner === room.seat ? 'win' : 'foul', 0.9);
+      if (s.winner === room.seat) poolVibrate([60, 60, 60, 60, 160]);
+    } else if (/^Falta:/.test(s.message || '') && shot.by === room.seat) {
+      poolSound('foul', 0.8);
+    }
+    poolDrawAim(now);
+    poolStartAimLoop();
+  };
+  requestAnimationFrame(step);
+}
+
 function boardSinuca(s, finished) {
   const myTurn = !finished && s.turn === room.seat;
   const name = (seat) => esc((room.players || []).find((pl) => pl.seat === seat)?.name || `Jogador ${seat + 1}`);
@@ -1912,81 +2320,97 @@ function boardSinuca(s, finished) {
     </div>`;
   };
   const wins = s.session?.wins || [0, 0];
+  // Mira automática + bola na mão inicial, uma vez por vez/tacada.
+  const aimKey = `${s.shotSeq}:${s.turn}:${s.phase}:${finished ? 'fim' : ''}`;
+  if (myTurn && s.phase === 'aim' && poolAimKey !== aimKey) {
+    poolAimKey = aimKey;
+    poolAutoAim(s);
+  }
+  if (myTurn && s.phase === 'place' && poolAimKey !== aimKey) {
+    poolAimKey = aimKey;
+    poolPlace = poolFreeSpot();
+    poolPlace.valid = poolPlaceValid(poolPlace.x, poolPlace.y);
+  }
+  // Banner de vez (aparece uma vez por troca de vez, estilo jogo mobile).
+  const bannerKey = `${room.code}:${s.shotSeq}:${s.turn}:${finished ? 'fim' : s.phase}`;
+  let banner = '';
+  if (!finished && poolBannerKey !== bannerKey) {
+    poolBannerKey = bannerKey;
+    banner = s.breakShot && myTurn ? '🎱 SAÍDA! Quebre o triângulo!'
+      : myTurn && s.phase === 'place' ? '🎱 BOLA NA MÃO!'
+      : myTurn ? '🟢 SUA VEZ!'
+      : `⏳ Vez de ${name(s.turn)}`;
+  }
   setTimeout(() => {
     const canvas = document.getElementById('poolCanvas');
     if (!canvas) return;
     const shot = s.lastShot;
     if (shot && shot.seq !== poolAnimatedSeq && shot.frames?.length) {
       poolAnimatedSeq = shot.seq;
-      let i = 0;
-      let prev = null;
-      const falling = [];
-      const step = () => {
-        if (!document.getElementById('poolCanvas')) return;
-        const frame = shot.frames[Math.min(i, shot.frames.length - 1)];
-        if (prev) {
-          for (const [n, x, y, pk] of frame) {
-            const before = prev.find((f) => f[0] === n);
-            if (pk && before && !before[3] && !falling.some((f) => f.n === n))
-              falling.push({ n, x: before[1], y: before[2], t: 0 });
-          }
-        }
-        prev = frame;
-        for (const f of falling) f.t += 0.14;
-        drawPool(canvas, frame.map(([n, x, y, pk]) => ({ n, x, y, pocketed: !!pk })), null,
-          { falling: falling.filter((f) => f.t < 1) });
-        i += 2;
-        if (i < shot.frames.length) requestAnimationFrame(step);
-        else drawPool(canvas, s.balls, myTurn && s.phase === 'aim' ? poolAim : null);
-      };
-      requestAnimationFrame(step);
-    } else {
-      drawPool(canvas, s.balls, myTurn && s.phase === 'aim' ? poolAim : null);
+      poolAnimateShot(s, shot, myTurn);
+    } else if (!poolAnimating) {
+      poolDrawAim(performance.now());
     }
     poolSyncPower();
+    poolSyncPlaceBtn();
+    poolStartAimLoop();
   }, 30);
   const view = poolView();
-  const status = finished ? ''
-    : s.phase === 'place' && myTurn ? '🎱 Bola na mão: toque na mesa onde quer colocar a branca.'
+  const placing = myTurn && s.phase === 'place';
+  const status = finished ? esc(s.message || '')
+    : placing ? '🎱 Bola na mão: arraste a branca para onde quiser e aperte COLOCAR.'
     : s.message ? esc(s.message)
-    : myTurn ? '🟢 Sua vez: arraste na mesa para mirar, ajuste a força e taque.'
+    : myTurn ? '🟢 Sua vez: arraste para mirar, puxe a força e solte para tacar.'
     : '⏳ Vez do adversário...';
   return `<div class="card pool-card">
-    <div class="pool-scoreboard">
-      ${panel(room.seat)}
-      <div class="pool-center">
-        <div class="pool-league">🏆 ${esc(room.league || '')}</div>
-        <div class="pool-vs">${wins[room.seat] || 0} × ${wins[1 - room.seat] || 0}</div>
-        <div class="pool-winpts">vitória vale ${room.winPoints || ''} pts</div>
-      </div>
-      ${panel(1 - room.seat)}
-    </div>
-    ${status ? `<div class="pool-status" title="${status}">${status}</div>` : ''}
     <div class="pool-stage">
       <canvas id="poolCanvas" width="${view.W}" height="${view.H}" data-portrait="${view.portrait}"
         class="pool-canvas ${view.portrait ? 'portrait' : 'landscape'}"
-        onpointerdown="poolAimAt(event)" onpointermove="if(event.buttons||event.pointerType==='mouse')poolAimAt(event)"></canvas>
-      <div class="pool-side${myTurn && s.phase === 'aim' ? '' : ' off'}">
+        onpointerdown="poolPointerDown(event)" onpointermove="poolPointerMove(event)"
+        onpointerup="poolPointerUp(event)" onpointercancel="poolPointerUp(event)"></canvas>
+      <div class="pool-hud">
+        <div class="pool-scoreboard">
+          ${panel(room.seat)}
+          <div class="pool-center">
+            <div class="pool-league">🏆 ${esc(room.league || '')}</div>
+            <div class="pool-vs">${wins[room.seat] || 0} × ${wins[1 - room.seat] || 0}</div>
+            <div class="pool-winpts">vitória vale ${room.winPoints || ''} pts</div>
+          </div>
+          ${panel(1 - room.seat)}
+        </div>
+      </div>
+      ${banner ? `<div class="pool-banner" aria-live="polite">${banner}</div>` : ''}
+      ${finished ? `<div class="pool-banner pool-banner-final">${s.winner === room.seat ? '🏆 VOCÊ VENCEU!' : '💪 FIM DE PARTIDA'}</div>` : ''}
+      ${status ? `<div class="pool-status" title="${status}">${status}</div>` : ''}
+      <div class="pool-side${myTurn ? '' : ' off'}">
         <div class="pool-power-label">FORÇA</div>
-        <div class="pool-power-bar" id="poolPowerBar" role="slider" aria-label="Força da tacada"
-          onpointerdown="poolPowerAt(event)" onpointermove="if(event.buttons)poolPowerAt(event)">
+        <div class="pool-power-bar" id="poolPowerBar" role="slider" aria-label="Força da tacada: puxe para baixo e solte para tacar"
+          onpointerdown="poolPowerDown(event)" onpointermove="poolPowerMove(event)"
+          onpointerup="poolPowerUp(event)" onpointercancel="poolPowerUp(event)">
           <div class="pool-power-fill" id="poolPowerFill" style="height:${Math.round(poolAim.power * 100)}%"></div>
           <div class="pool-power-ticks"></div>
+          <div class="pool-power-cue" id="poolPowerCue"></div>
         </div>
         <div class="pool-power-pct" id="poolPowerPct">${Math.round(poolAim.power * 100)}%</div>
         <div class="pool-fine">
-          <button onclick="poolFineAim(-0.6)" aria-label="Mirar um pouco para a esquerda">⟲</button>
-          <button onclick="poolFineAim(0.6)" aria-label="Mirar um pouco para a direita">⟳</button>
+          <button onpointerdown="poolFineStart(-1)" onpointerup="poolFineStop()" onpointerleave="poolFineStop()" onpointercancel="poolFineStop()" aria-label="Mirar um pouco para a esquerda (segure)">⟲</button>
+          <button onpointerdown="poolFineStart(1)" onpointerup="poolFineStop()" onpointerleave="poolFineStop()" onpointercancel="poolFineStop()" aria-label="Mirar um pouco para a direita (segure)">⟳</button>
         </div>
-        <button class="pool-shoot" onclick="poolShoot()" ${myTurn && s.phase === 'aim' ? '' : 'disabled'}>🎱<br>TACAR</button>
+        ${placing
+          ? `<button class="pool-shoot" id="poolShootBtn" onclick="poolConfirmPlace()" ${poolPlace?.valid ? '' : 'disabled'}>✓<br>COLOCAR</button>`
+          : `<button class="pool-shoot" id="poolShootBtn" onclick="poolShoot()" ${myTurn && s.phase === 'aim' ? '' : 'disabled'}>🎱<br>TACAR</button>`}
       </div>
+      <details class="pool-rules"><summary>📖 Regras</summary>
+        <p>Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
+        Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário:
+        arraste a branca para onde quiser e aperte <strong>COLOCAR</strong>.
+        A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.
+        <strong>Como jogar:</strong> arraste em qualquer lugar da mesa para girar a mira ao redor da branca
+        (a linha mostra a trajetória, a bola fantasma e a direção da bola alvo); segure ⟲/⟳ para ajuste fino;
+        <strong>puxe a barra de força para baixo e solte para tacar</strong> (ou ajuste e aperte <strong>TACAR</strong>).
+        Nesta versão não há efeito (spin) na branca — a tacada é sempre no centro dela.</p>
+      </details>
     </div>
-    <details class="pool-rules"><summary>📖 Regras da Bola 8</summary>
-      <p>Mesa aberta até a 1ª bola cair (define lisas/listadas). Encaçapar do seu grupo continua a vez.
-      Falta (branca cair, não acertar nada ou acertar bola errada primeiro) dá bola na mão ao adversário.
-      A <strong>bola 8 é por último</strong>: cair antes da hora ou junto com a branca perde; na saída ela volta para a mesa.
-      Arraste na mesa para mirar — a linha mostra a trajetória e a direção da bola alvo; ajuste a força na barra lateral e aperte <strong>TACAR</strong>.</p>
-    </details>
   </div>`;
 }
 
